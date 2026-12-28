@@ -120,7 +120,7 @@ ${c === 'a' ? `<button class="ck" data-a="check" aria-label="Set done" aria-pres
   return (j ? '' : `<div class="sg hd" style="${grid}"><span>Set</span>${c === 'a' ? '<span>Previous</span>' : ''}${cols.map(f => `<span>${f === 'w' && k === 'r' ? '+' : ''}${COL[f](e.x)}</span>`).join('')}<span>RPE</span><span></span></div>`) + row;
 }
 const exCard = (c, e, i) => `<div class="card" data-c="${c}" data-i="${i}"><div class="row"><h3 class="g">${esc(EX(e.x).n)}</h3><button data-a="exMenu" aria-label="Options for ${esc(EX(e.x).n)}">⋯</button></div>
-${c === 'e' ? '' : `<button class="ghost sm" data-a="restMenu">Rest: ${e.rest ? clock(e.rest) : 'off'}</button>`}${e.note ? `<p class="dim sm">${esc(e.note)}</p>` : ''}
+${c === 'e' ? '' : `<button class="ghost sm" data-a="restMenu">Rest: ${e.rest ? clock(e.rest) : 'off'}</button>`}${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}
 ${e.sets.map((s, j) => setRow(c, e, i, j)).join('')}<button class="wide" style="margin-top:8px" data-a="addSet">+ Add set</button></div>`;
 const refreshCard = (c, i) => { const el = $(`.card[data-c="${c}"][data-i="${i}"]`); if (el) el.outerHTML = exCard(c, target(c).ex[i], i); };
 const saveCtx = c => { if (c === 'a') saveA(); };
@@ -247,7 +247,7 @@ let histN = 30;
 SCREENS.history = () => `<div class="top"><h1>History</h1></div>${S.workouts.length ? `<div class="cols">${S.workouts.slice(0, histN).map(w => `<button class="card" data-a="openW" data-id="${esc(w.id)}"><h3>${esc(w.name)}</h3><span class="dim sm">${day(w.start)} · ${clock((w.end - w.start) / 1000)} · ${Math.round(out('w', volume(w))).toLocaleString()} ${U()}</span><p class="sm">${esc(exList(w.ex))}</p></button>`).join('')}</div>${S.workouts.length > histN ? '<button class="wide" style="margin-top:12px" data-a="more">Show more</button>' : ''}` : '<div class="card"><p>Finished workouts show up here.</p></div>'}`;
 SCREENS.workout = () => { const w = S.workouts.find(w => w.id === V.id); if (!w) return SCREENS.history();
   return `${topBar(w.name)}<p class="dim">${day(w.start)}, ${new Date(w.start).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</p>${stats(w)}
-<div class="cols">${w.ex.map(e => `<div class="card"><h3>${esc(EX(e.x).n)}</h3>${e.note ? `<p class="dim sm">${esc(e.note)}</p>` : ''}${e.sets.map((s, j) => `<p class="num"><span class="dim">${s.t === 'N' ? e.sets.slice(0, j + 1).filter(x => x.t !== 'W').length : ({W: 'Warm-up', D: 'Drop set', F: 'To failure'})[s.t]}</span> &nbsp;${esc(setText(s, EX(e.x).k, e.x))}</p>`).join('')}</div>`).join('')}</div>
+<div class="cols">${w.ex.map(e => `<div class="card"><h3>${esc(EX(e.x).n)}</h3>${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}${e.sets.map((s, j) => `<p class="num"><span class="dim">${s.t === 'N' ? e.sets.slice(0, j + 1).filter(x => x.t !== 'W').length : ({W: 'Warm-up', D: 'Drop set', F: 'To failure'})[s.t]}</span> &nbsp;${esc(setText(s, EX(e.x).k, e.x))}</p>`).join('')}</div>`).join('')}</div>
 <div class="stack" style="margin-top:14px"><button class="pri" data-a="repeatW" data-id="${esc(w.id)}">Do this workout again</button><button data-a="toRoutine" data-id="${esc(w.id)}">Save as a routine</button><button data-a="editW" data-id="${esc(w.id)}">Edit workout</button><button class="bad" data-a="delW" data-id="${esc(w.id)}">Delete workout</button></div>`; };
 let E = null, E0 = '';
 SCREENS.edit = () => !E ? SCREENS.history() : `${topBar('Edit workout', '<button class="pri" data-a="saveE">Save</button>')}<label class="f"><span>Name</span><input data-e="name" value="${esc(E.name)}"></label>
@@ -410,7 +410,7 @@ const ACT = {
   editW: d => { E = copy(S.workouts.find(w => w.id === d.id)); E0 = JSON.stringify(E); go('edit', {id: 'e' + d.id}); },
   saveE: () => { E.ex = E.ex.map(cleanEx).map(e => ({...e, sets: e.sets.filter(s => FIELDS.some(f => s[f] != null))})).filter(e => e.sets.length); if (!E.ex.length) return toast('A workout needs at least one set'); E.name = E.name.trim() || 'Workout'; S.workouts[S.workouts.findIndex(w => w.id === E.id)] = E; E = null; save(); back(); toast('Workout updated'); },
   delW: d => ask('Delete this workout?', 'It will be removed from your history and charts.', 'Delete workout', () => { S.workouts = S.workouts.filter(w => w.id !== d.id); save(); back(); }, true),
-  none: () => {}, body: () => go('body'),
+  none: () => {}, noteTog: (d, el) => el.classList.toggle('open'), body: () => go('body'),
   bwAdd: () => { const v = into('w', val($('#bw').value)); if (!v) return toast('Enter a weight first'); S.body = S.body.filter(b => new Date(b.t).toDateString() !== new Date().toDateString()); S.body.unshift({t: Date.now(), w: v}); save(); render(); toast('Weight saved'); },
   bwDel: d => ask('Delete this entry?', 'It will be removed from your body weight log.', 'Delete entry', () => { S.body = S.body.filter(b => b.t !== +d.t); save(); render(); }, true),
   testRing: () => { unlockSound(); setTimeout(ring, 80); },
