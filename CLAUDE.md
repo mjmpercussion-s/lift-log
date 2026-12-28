@@ -14,6 +14,13 @@
 - "Lift Log" is a placeholder name; the owner is choosing a new one. Don't rename the storage keys when it changes.
 - This app may become the workout logger for Iron Path (same owner), as two linked apps.
 
+## Owner's rule: an alternative to Hevy, not a copy
+- People should choose between the two apps by preference, because this one works differently, not because it is the same thing cheaper.
+- Never copy Hevy's code, artwork, wording or screen layouts.
+- But don't be different for its own sake. If a change makes logging slower or leaves the owner wishing it worked like Hevy, undo it.
+- Keep what the owner likes: saved routines, numbers filled in from presets or last time, easy RPE, a rest timer per exercise, and mid-workout swaps with "update routine" or "keep original".
+- For each new feature, ask: does it help someone decide what to do next, or fit the workout to their day? That is this app's direction.
+
 ## Next
 1. Fixes from real workouts.
 2. Android app (same code wrapped), so the rest timer goes off with the phone locked. `ring()` and `startRest()` in `app.js` are the places to connect it. A wrapped app has separate storage, so move data over with Export backup and Restore.
