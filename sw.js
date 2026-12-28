@@ -1,5 +1,5 @@
 // Lets the app open with no signal. Tries the internet first so updates show up right away.
-const C = 'liftlog-v1', FILES = ['./', 'index.html', 'app.js', 'exercises.js', 'manifest.webmanifest', 'icon-192.png'];
+const C = 'liftlog-v2', FILES = ['./', 'index.html', 'app.js', 'exercises.js', 'manifest.webmanifest', 'icon-192.png', 'fonts/BarlowCondensed-500.woff2', 'fonts/BarlowCondensed-600.woff2', 'fonts/BarlowCondensed-700.woff2', 'fonts/CabinSketch-700.woff2'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('liftlog-') && k !== C).map(k => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {

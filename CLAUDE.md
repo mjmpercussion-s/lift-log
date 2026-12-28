@@ -4,9 +4,15 @@
 - This repo is public. Never commit workout data, sheet links or private codes.
 - Data lives in localStorage: `liftlog.data` (everything saved) and `liftlog.active` (workout in progress). `clean()` must accept data from every older version.
 - Weights are stored in pounds and distances in miles, and converted only for display and typing.
-- Run `node tools/test.js` before every push. It plays through the app on a phone-size screen.
+- Run `node tools/test.js` and `node tools/test-big.js` before every push (they can run at the same time). They play through the app on a phone-size screen.
 - When a listed file is added, add it to FILES in `sw.js`.
 - Primary layout is a narrow phone screen; wide (unfolded) screens get two columns.
+
+- The live workout has two layouts: the big view (`bigCard`, `mini`, the default) and the table view (`exCard`). Keep it distinct from Hevy: the big view leads.
+- RPE coaching is in `goal()` and `tip()`. Exercises whose note says "progress gradually" or "add reps before load" only ever get rep suggestions, never more weight.
+- Looks (background, highlight color, font) are CSS variables set by `dress()`. Never hard-code a color in a screen.
+- "Lift Log" is a placeholder name; the owner is choosing a new one. Don't rename the storage keys when it changes.
+- This app may become the workout logger for Iron Path (same owner), as two linked apps.
 
 ## Next
 1. Fixes from real workouts.

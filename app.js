@@ -18,11 +18,12 @@ const FIELDS = ['w', 'r', 'd', 's', 'p']; // weight, reps, distance, seconds, RP
 const fresh = () => ({v: 1, custom: [], over: {}, routines: [], workouts: [], body: [], set: {unit: 'lb', rest: 90, awake: true, sound: true, url: '', key: ''}, changed: 0, synced: 0});
 const arr = x => Array.isArray(x) ? x : [];
 const cleanSet = s => { const o = {t: ['N', 'W', 'D', 'F'].includes(s?.t) ? s.t : 'N'}; for (const f of FIELDS) { const n = val(s?.[f]); if (n != null) o[f] = n; } if (s?.ok) o.ok = 1; return o; };
-const cleanEx = e => ({x: String(e.x), rest: Math.max(0, +e.rest || 0), note: String(e.note || ''), sets: arr(e.sets).map(cleanSet)});
+const TAGS = {core: 'CORE', supp: 'SUPPLEMENTAL', none: 'none'};
+const cleanEx = e => ({x: String(e.x), rest: Math.max(0, +e.rest || 0), note: String(e.note || ''), ...(TAGS[e.tag] ? {tag: e.tag} : {}), sets: arr(e.sets).map(cleanSet)});
 function clean(o) {
   const f = fresh(); if (!o || typeof o !== 'object') return f;
   f.custom = arr(o.custom).filter(c => c && c.id && c.n).map(c => ({id: String(c.id), n: String(c.n), m: String(c.m || 'other'), e: String(c.e || 'other'), k: KINDS[c.k] ? c.k : 'wr'}));
-  for (const [k, v] of Object.entries(o.over || {})) if (v && typeof v === 'object') { const q = {}; if (KINDS[v.k]) q.k = v.k; if (Number.isFinite(v.rest)) q.rest = v.rest; if (v.u === 'kg' || v.u === 'lb') q.u = v.u; f.over[k] = q; }
+  for (const [k, v] of Object.entries(o.over || {})) if (v && typeof v === 'object') { const q = {}; if (KINDS[v.k]) q.k = v.k; if (Number.isFinite(v.rest)) q.rest = v.rest; if (v.u === 'kg' || v.u === 'lb') q.u = v.u; if (+v.step > 0) q.step = +v.step; f.over[k] = q; }
   f.routines = arr(o.routines).filter(r => r && r.id).map(r => ({id: String(r.id), name: String(r.name || 'Routine'), mode: r.mode === 'preset' ? 'preset' : 'last', ex: arr(r.ex).map(cleanEx)}));
   f.workouts = arr(o.workouts).filter(w => w && w.id && +w.start).map(w => ({id: String(w.id), name: String(w.name || 'Workout'), rid: w.rid || null, start: +w.start, end: +w.end || +w.start, ex: arr(w.ex).map(cleanEx)})).sort((a, b) => b.start - a.start);
   f.body = arr(o.body).filter(b => b && +b.t && +b.w > 0).map(b => ({t: +b.t, w: +b.w})).sort((a, b) => b.t - a.t);
@@ -37,6 +38,14 @@ try { A = JSON.parse(localStorage.getItem(AKEY)); if (A) A.ex = arr(A.ex).map((e
 function put(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Phone storage is full. Export a backup now.'); return false; } }
 function save() { S.changed = Date.now(); const ok = put(KEY, S); clearTimeout(save.t); save.t = setTimeout(push, 2500); return ok; }
 const saveA = () => put(AKEY, A);
+
+/* ---------- Looks ---------- */
+const BGS = {board: ['Black', '#0f0f10'], chalk: ['Chalkboard green', '#26302d'], navy: ['Navy', '#0e1526']};
+const ACS = {yellow: '#ffde1a', orange: '#ff9f43', peach: '#f6c9b8', green: '#6fe39a', blue: '#7cc4ff', pink: '#ff9ad1', white: '#f4f4f4'};
+const FONTS = {board: 'Scoreboard', plain: 'Plain', chalk: 'Chalk titles'};
+const LOOKS = {Scoreboard: ['board', 'yellow', 'board'], Chalkboard: ['chalk', 'peach', 'chalk'], Navy: ['navy', 'blue', 'board'], Simple: ['board', 'white', 'plain']};
+function dress() { const s = S.set, r = document.documentElement; s.bg = BGS[s.bg] ? s.bg : 'board'; s.ac = ACS[s.ac] ? s.ac : 'yellow'; s.font = FONTS[s.font] ? s.font : 'board';
+  r.dataset.bg = s.bg; r.dataset.font = s.font; r.style.setProperty('--ac', ACS[s.ac]); $('meta[name=theme-color]').content = BGS[s.bg][1]; }
 
 /* ---------- Exercises ---------- */
 const BASE = new Map(LIB.map(a => [a[0], {id: a[0], n: a[1], m: a[2], e: a[3], k: a[4], m2: a[5], how: a[6]}]));
@@ -122,13 +131,72 @@ ${c === 'a' ? `<button class="ck" data-a="check" aria-label="Set done" aria-pres
 const exCard = (c, e, i) => `<div class="card" data-c="${c}" data-i="${i}"><div class="row"><h3 class="g">${esc(EX(e.x).n)}</h3><button data-a="exMenu" aria-label="Options for ${esc(EX(e.x).n)}">⋯</button></div>
 ${c === 'e' ? '' : `<button class="ghost sm" data-a="restMenu">Rest: ${e.rest ? clock(e.rest) : 'off'}</button>`}${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}
 ${e.sets.map((s, j) => setRow(c, e, i, j)).join('')}<button class="wide" style="margin-top:8px" data-a="addSet">+ Add set</button></div>`;
-const refreshCard = (c, i) => { const el = $(`.card[data-c="${c}"][data-i="${i}"]`); if (el) el.outerHTML = exCard(c, target(c).ex[i], i); };
+const refreshCard = (c, i) => { if (c === 'a' && !S.set.table) { const y = scrollY; render(); scrollTo(0, y); return; } const el = $(`.card[data-c="${c}"][data-i="${i}"]`); if (el) el.outerHTML = exCard(c, target(c).ex[i], i); };
 const saveCtx = c => { if (c === 'a') saveA(); };
 
 /* ---------- Live workout ---------- */
-SCREENS.active = () => !A ? SCREENS.home() : `<div class="stick"><div class="row"><button data-a="back" aria-label="Back">←</button><div class="g"><b>${esc(A.name)}</b><div class="dim sm num" id="el"></div></div><button class="pri" data-a="finish">Finish</button></div></div>
-<div class="cols">${A.ex.map((e, i) => exCard('a', e, i)).join('')}</div>
-<div class="stack" style="margin-top:14px"><button class="pri" data-a="addEx" data-c="a">+ Add exercise</button><button data-a="renameA">Rename workout</button><button class="bad" data-a="discard">Discard workout</button></div>`;
+const wideQ = matchMedia('(min-width:680px)'); wideQ.addEventListener('change', () => { if (V.s === 'active') render(); });
+let sel = null; // set picked by hand in the big view; otherwise the first one not done
+const tagOf = e => e.tag === 'none' ? '' : e.tag || (/\bSUPPLEMENTAL\b/.test(e.note) ? 'supp' : /\bCORE\b/.test(e.note) ? 'core' : '');
+const doneN = e => e.sets.filter(s => s.ok).length, allDone = e => e.sets.length > 0 && doneN(e) === e.sets.length;
+const skipped = e => !!A.short && tagOf(e) === 'supp' && !doneN(e);
+const isTodo = e => !skipped(e) && !allDone(e);
+function curEx() { if (!(A.cur >= 0 && A.cur < A.ex.length) || skipped(A.ex[A.cur])) { const i = A.ex.findIndex(isTodo); A.cur = i >= 0 ? i : A.ex.findIndex(e => !skipped(e)); } return A.cur; }
+function curSet(e) { if (sel != null && e.sets[sel]) return sel; const j = e.sets.findIndex(s => !s.ok); return j >= 0 ? j : e.sets.length - 1; }
+SCREENS.active = () => { if (!A) return SCREENS.home(); const supp = A.ex.some(e => tagOf(e) === 'supp'), hid = A.ex.filter(skipped).length;
+  return `<div class="stick"><div class="row"><button data-a="back" aria-label="Back">←</button><div class="g"><b>${esc(A.name)}</b><div class="dim sm num" id="el"></div></div><button class="pri" data-a="finish">Finish</button></div></div>
+<div class="chips"><button data-a="short" class="${A.short ? 'on' : ''}" aria-pressed="${!!A.short}">Short on time${A.short ? ' ✓' : ''}</button><button data-a="tableTog">${S.set.table ? 'Big view' : 'Table view'}</button><button data-a="aMenu" aria-label="Workout options">⋯</button></div>
+${S.set.table ? `<div class="cols">${A.ex.map((e, i) => skipped(e) ? '' : exCard('a', e, i)).join('')}</div>` : liveHtml()}
+${hid ? `<button class="wide dim" style="margin-top:10px" data-a="short">${hid} supplemental exercise${hid > 1 ? 's' : ''} hidden for today. Show</button>` : ''}
+<button class="pri wide" style="margin-top:14px" data-a="addEx" data-c="a">+ Add exercise</button>`; };
+function liveHtml() {
+  const c = curEx(), next = A.ex.findIndex((e, i) => i > c && isTodo(e)), two = wideQ.matches, L = A.ex.map((e, i) => skipped(e) ? '' : i === c && !two ? bigCard(e, i) : mini(e, i, i === c, i === next)).join('');
+  return c < 0 ? '' : two ? `<div class="live two"><div class="lst">${L}</div>${bigCard(A.ex[c], c)}</div>` : `<div class="live">${L}</div>`;
+}
+const tagHtml = e => tagOf(e) ? `<span class="tag">${tagOf(e) === 'supp' ? 'EXTRA' : 'CORE'}</span>` : '';
+function mini(e, i, on, next) {
+  const n = e.sets.length, d = doneN(e), ws = [...new Set(e.sets.map((s, j) => s.w ?? e.hint[j]?.w).filter(v => v))], lo = Math.min(...ws), hi = Math.max(...ws);
+  return `<button class="mini ${on ? 'sel' : ''}" data-a="focusEx" data-n="${i}"><span class="row"><b class="g">${esc(EX(e.x).n)}${allDone(e) ? ' ✓' : ''}</b><span class="dim">${tagHtml(e)}</span></span><span class="dim">${next ? 'Next · ' : ''}${d ? d === n ? `${n} set${n > 1 ? 's' : ''} done` : `${d} of ${n} sets` : `${n} set${n === 1 ? '' : 's'}`}${ws.length ? ` · ${lo === hi ? '' : fmt(out('w', lo, e.x)) + '–'}${wt(hi, e.x)}` : ''}</span></button>`;
+}
+const numStyle = v => { const n = Math.max(1, String(v).length); return `width:${(n * (S.set.font === 'plain' ? 0.62 : 0.5) + 0.12).toFixed(2)}em;font-size:${n <= 3 ? 82 : n === 4 ? 68 : n === 5 ? 56 : 44}px`; };
+function bigCard(e, i) {
+  const x = EX(e.x), j = curSet(e), s = e.sets[j], h = e.hint[j] || {}, lab = k => e.sets[k].t === 'N' ? e.sets.slice(0, k + 1).filter(y => y.t !== 'W').length : e.sets[k].t;
+  const top = `<div class="row"><h3 class="g">${esc(x.n)}</h3>${tagHtml(e)}<button data-a="exMenu" aria-label="Options for ${esc(x.n)}">⋯</button></div>${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}`;
+  if (!s) return `<div class="cur card-a" data-c="a" data-i="${i}">${top}<button class="wide" data-a="addSet">+ Add set</button></div>`;
+  const t = tip(e, j), aim = goal(e, j), name = {N: `set ${lab(j)}`, W: 'warm-up', D: 'drop set', F: 'set to failure'}[s.t], half = s.p && s.p % 1;
+  const row = f => { const v = show(f, s[f], e.x), g = show(f, h[f], e.x) || '0'; return `<div class="big"><button data-a="step" data-f="${f}" data-n="-1" aria-label="Less ${COL[f](e.x)}">−</button><label><input data-in="${f}" inputmode="${f === 's' || f === 'r' ? 'numeric' : 'decimal'}" aria-label="${COL[f](e.x)}" value="${esc(v)}" placeholder="${esc(g)}" style="${numStyle(v || g)}">${f === 'w' && x.k === 'r' ? 'added ' : ''}${f === 's' ? '' : COL[f](e.x)}</label><button data-a="step" data-f="${f}" data-n="1" aria-label="More ${COL[f](e.x)}">+</button></div>`; };
+  return `<div class="cur card-a" data-c="a" data-i="${i}">${top}
+<div class="sch">${e.sets.map((q, k) => `<button data-a="selSet" data-n="${k}" class="${q.ok ? 'ok' : ''} ${k === j ? 'on' : ''}" aria-label="Set ${k + 1}${q.ok ? ', done' : ''}">${lab(k)}${q.ok ? ' ✓' : ''}</button>`).join('')}<button class="add" data-a="addSet" aria-label="Add set">+</button></div>
+<div data-j="${j}">${colsOf(x.k).map(row).join('')}
+${t ? `<button class="tip" data-a="${t.use ? 'useTip' : 'none'}">${t.aim ? `<b>${esc(t.aim)}</b> ` : ''}${esc(t.text)}${t.use ? ' <u>Use it</u>' : ''}</button>` : ''}
+<div class="rpe"><span class="dim sm">RPE</span>${[6, 7, 8, 9, 10].map(v => `<button data-a="rpe" data-n="${v}" class="${s.p && Math.floor(s.p) === v ? 'on' : aim && v >= Math.floor(aim[0]) && v <= aim[1] ? 'aim' : ''}">${s.p && half && Math.floor(s.p) === v ? fmt(s.p) : v}</button>`).join('')}<button data-a="rpe" data-n="half" class="${half ? 'on' : ''}" aria-label="Add a half">+½</button></div>
+<button class="wide go ${s.ok ? '' : 'pri'}" data-a="check">${s.ok ? `Undo ${name}` : `Done with ${name}`}</button>
+<div class="row"><button class="ghost sm" data-a="restMenu">Rest: ${e.rest ? clock(e.rest) : 'off'}</button><span class="g"></span><button class="ghost sm" data-a="setType">Set type</button></div></div></div>`;
+}
+/* RPE coaching. Targets come from the routine's own RPE, or from the exercise note ("first working set RPE 8"). */
+function goal(e, j) {
+  const s = e.sets[j]; if (s.t === 'D' || s.t === 'F') return null; if (e.hint[j]?.p) return [e.hint[j].p, e.hint[j].p];
+  const num = m => m && [+m[1], +(m[2] || m[1])], R = '[^.]*?RPE\\s*(\\d+(?:\\.5)?)(?:\\s*[–-]\\s*(\\d+(?:\\.5)?))?', get = p => num(e.note.match(new RegExp(p + R, 'i')));
+  if (s.t === 'W') return get('warm-?up sets?');
+  const n = e.sets.slice(0, j + 1).filter(q => q.t === 'N').length, O = ['first', 'second', 'third', 'fourth', 'fifth'];
+  for (let k = Math.min(n, 5); k > 0; k--) { const g = get(`${O[k - 1]} working set`); if (g) return g; }
+  return get('goal effort:\\s*');
+}
+const rng = g => g[0] === g[1] ? fmt(g[0]) : `${fmt(g[0])}–${fmt(g[1])}`;
+const stepOf = id => S.over[id]?.step || (U(id) === 'kg' ? 2.5 : 5);
+function tip(e, j) {
+  const s = e.sets[j], g = goal(e, j), k = EX(e.x).k, p = (e.prev ||= lastOf(e.x) || [])[j], aim = g ? `Aim for RPE ${rng(g)}.` : '';
+  if (s.ok) return null;
+  if (!p || (p.t === 'W') !== (s.t === 'W')) return aim ? {aim, text: ''} : null;
+  const last = `Last time: ${setText({...p, p: null}, k, e.x)}${p.p ? ` at RPE ${fmt(p.p)}` : ''}.`;
+  if (!g || !p.p || s.t !== 'N' || (k !== 'wr' && k !== 'r') || !p.r) return {aim, text: last};
+  const d = p.p < g[0] ? g[0] - p.p : p.p > g[1] ? g[1] - p.p : 0, repsOnly = k === 'r' || /add reps before load|progress gradually/i.test(e.note), up = v => into('w', Math.max(0, Math.round((out('w', p.w || 0, e.x) + v * stepOf(e.x)) * 100) / 100), e.x);
+  if (d <= -1.5 && k === 'wr' && p.w) return {aim, text: `${last} That was harder than the goal. Try ${wt(up(-1), e.x)}.`, use: {w: up(-1), r: p.r}};
+  if (d < 0) return {aim, text: `${last} Match it.`, use: {w: p.w, r: p.r}};
+  if (!repsOnly && p.w && (d >= 2 || (d >= 1 && p.r >= 12))) return {aim, text: `${last} That was easy. Try ${wt(up(1), e.x)}.`, use: {w: up(1), r: p.r}};
+  return {aim, text: `${last} Try for ${p.r + 1} reps.`, use: {w: p.w, r: p.r + 1}};
+}
+function toCur() { const el = $('.cur'); if (el && !wideQ.matches) el.scrollIntoView({block: 'start', behavior: 'smooth'}); }
 function makeActiveEx(x, preset, mode, rest, note) {
   const last = lastOf(x) || [], sets = preset?.length ? preset : last.length ? last : [{}, {}, {}], hint = [];
   const out = sets.map((s, j) => {
@@ -139,19 +207,21 @@ function makeActiveEx(x, preset, mode, rest, note) {
   });
   return {x, rest: rest ?? restFor(x), note: note || '', sets: out, hint};
 }
-function startWorkout(name, rid, ex) { unlockSound(); A = {id: uid(), name, rid, start: Date.now(), ex}; saveA(); wake(); go('active'); }
-function startRoutine(id) { const r = S.routines.find(r => r.id === id); if (r) startWorkout(r.name, r.id, r.ex.map(e => makeActiveEx(e.x, e.sets, r.mode, e.rest, e.note))); }
+function startWorkout(name, rid, ex) { unlockSound(); sel = null; A = {id: uid(), name, rid, start: Date.now(), ex}; saveA(); wake(); go('active'); }
+function startRoutine(id) { const r = S.routines.find(r => r.id === id); if (r) startWorkout(r.name, r.id, r.ex.map(e => ({...makeActiveEx(e.x, e.sets, r.mode, e.rest, e.note), ...(e.tag ? {tag: e.tag} : {})}))); }
 const HARD = {wr: ['r'], r: ['r'], t: ['s'], dt: []};
 function check(i, j) {
   const e = A.ex[i], s = e.sets[j], k = EX(e.x).k, h = e.hint[j] || {};
   if (s.ok) { delete s.ok; saveA(); refreshCard('a', i); return; }
   for (const f of colsOf(k)) if (s[f] == null && h[f] != null) s[f] = h[f];
   if (HARD[k].some(f => s[f] == null) || (k === 'dt' && s.d == null && s.s == null)) { saveA(); refreshCard('a', i); return toast(k === 't' ? 'Enter a time first' : k === 'dt' ? 'Enter a distance or time first' : 'Enter reps first'); }
-  s.ok = 1; saveA(); refreshCard('a', i); unlockSound();
-  if (e.rest && A.ex.some(x => x.sets.some(y => !y.ok))) startRest(e.rest); else stopRest();
+  s.ok = 1; sel = null; unlockSound();
+  let moved = false; if (!S.set.table && allDone(e)) { let n = A.ex.findIndex((q, k) => k > i && isTodo(q)); if (n < 0) n = A.ex.findIndex(isTodo); if (n >= 0) { A.cur = n; moved = true; } }
+  saveA(); refreshCard('a', i); if (moved) toCur(); else if (!A.ex.some(isTodo)) toast('All sets done. Tap Finish to save.');
+  if (e.rest && A.ex.some(isTodo)) startRest(e.rest); else stopRest();
 }
 function finish() {
-  const done = A.ex.reduce((n, e) => n + e.sets.filter(s => s.ok).length, 0), open = A.ex.reduce((n, e) => n + e.sets.filter(s => !s.ok).length, 0);
+  const done = A.ex.reduce((n, e) => n + e.sets.filter(s => s.ok).length, 0), open = A.ex.reduce((n, e) => n + (skipped(e) ? 0 : e.sets.filter(s => !s.ok).length), 0);
   if (!done) return ask('No sets checked off', 'There is nothing to save yet. Discard this workout?', 'Discard workout', discard, true);
   ask('Finish workout?', open ? `${open} set${open > 1 ? 's are' : ' is'} not checked off and won't be saved.` : `All ${done} sets are done.`, 'Finish and save', doFinish);
 }
@@ -165,7 +235,7 @@ function doFinish() {
     const now = w.ex.filter(e => e.x === id).flatMap(e => e.sets);
     for (const [n, f, sh] of MEAS[EX(id).k]) { const a = best(old, f), b = best(now, f); if (b > a + 0.01) prs.push(`${EX(id).n}: ${n.toLowerCase()} ${sh(b, id)} (was ${a ? sh(a, id) : 'none'})`); }
   }
-  const r = S.routines.find(r => r.id === A.rid), sig = ex => JSON.stringify(ex.map(e => [e.x, e.rest, e.note || '', e.sets.map(s => s.t)]));
+  const r = S.routines.find(r => r.id === A.rid), sig = ex => JSON.stringify(ex.map(e => [e.x, e.rest, e.note || '', e.tag || '', e.sets.map(s => s.t)]));
   lastDone = {id: w.id, prs, plan: A.ex.map(cleanEx), changed: !!r && sig(r.ex) !== sig(A.ex), rid: r ? r.id : null, msg: ''};
   S.workouts.unshift(w); S.workouts.sort((a, b) => b.start - a.start);
   if (!save()) { S.workouts = S.workouts.filter(x => x !== w); return; }  // storage full: keep the live workout
@@ -187,7 +257,7 @@ function updateRoutine(numbers) {
   const pool = copy(r.ex);
   r.ex = lastDone.plan.map(e => {
     const at = pool.findIndex(o => o.x === e.x), old = at >= 0 ? pool.splice(at, 1)[0] : null;
-    return {x: e.x, rest: e.rest, note: e.note, sets: e.sets.map((s, j) => { const {ok, ...did} = s, o = old?.sets[j]; return numbers ? (ok ? {...did, ...(o?.p ? {p: o.p} : {p: undefined})} : {...o, t: s.t}) : {...(o || {...did, p: undefined}), t: s.t}; }).map(cleanSet)};
+    return {x: e.x, rest: e.rest, note: e.note, ...(e.tag ? {tag: e.tag} : {}), sets: e.sets.map((s, j) => { const {ok, ...did} = s, o = old?.sets[j]; return numbers ? (ok ? {...did, ...(o?.p ? {p: o.p} : {p: undefined})} : {...o, t: s.t}) : {...(o || {...did, p: undefined}), t: s.t}; }).map(cleanSet)};
   });
   save(); lastDone.msg = numbers ? 'Routine updated, including preset numbers.' : 'Routine updated.'; render();
 }
@@ -274,7 +344,7 @@ ${pts.length > 1 ? `<div class="card"><h3>${m[0]} per workout</h3><p class="dim 
 ${ss.length ? `<h2>Past sets</h2><table><tr><th>Date</th><th>Sets</th></tr>${ss.slice(0, 40).map(s => `<tr><td>${day(s.w.start)}</td><td class="num">${s.sets.map(q => esc((q.t === 'W' ? 'W ' : '') + setText(q, x.k, x.id))).join('<br>')}</td></tr>`).join('')}</table>` : ''}
 ${x.how?.length ? `<h2>How to do it</h2><ol>${x.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol>` : ''}
 <h2>Settings</h2><label class="f"><span>What to track</span><select data-kind="${esc(x.id)}">${Object.entries(KINDS).map(([k, n]) => `<option value="${k}" ${x.k === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-${x.k === 'wr' || x.k === 'r' ? `<label class="f"><span>Weight unit for this exercise</span><select data-xunit="${esc(x.id)}">${[['', `Same as the app (${S.set.unit})`], ['lb', 'Pounds'], ['kg', 'Kilograms']].map(o => `<option value="${o[0]}" ${(S.over[x.id]?.u || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>` : ''}
+${x.k === 'wr' || x.k === 'r' ? `<label class="f"><span>Weight unit for this exercise</span><select data-xunit="${esc(x.id)}">${[['', `Same as the app (${S.set.unit})`], ['lb', 'Pounds'], ['kg', 'Kilograms']].map(o => `<option value="${o[0]}" ${(S.over[x.id]?.u || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label><label class="f"><span>Weight change for the + and − buttons</span><select data-xstep="${esc(x.id)}">${[1, 2.5, 5, 10, 20, 25, 45].map(n => `<option value="${n}" ${stepOf(x.id) === n ? 'selected' : ''}>${n} ${U(x.id)}</option>`).join('')}</select></label>` : ''}
 <label class="f"><span>Default rest timer (minutes:seconds, 0 for off)</span><input inputmode="numeric" data-xrest="${esc(x.id)}" value="${clock(restFor(x.id))}"></label>
 ${S.custom.some(c => c.id === x.id) ? `<button class="wide" data-a="editX" data-id="${esc(x.id)}">Edit name and muscle</button>` : ''}`; };
 let CH = null;
@@ -282,8 +352,8 @@ function chart(p, f) {
   const W = 360, H = 180, l = 8, r = 64, t = 14, b = 24; let lo = Math.min(...p.map(q => q.v)), hi = Math.max(...p.map(q => q.v)); if (hi === lo) { hi += hi * 0.1 || 1; lo -= lo * 0.1; } const pad = (hi - lo) * 0.1; hi += pad; lo = Math.max(0, lo - pad);
   const t0 = p[0].t, t1 = p[p.length - 1].t, X = v => l + (W - l - r) * (t1 === t0 ? 0.5 : (v - t0) / (t1 - t0)), Y = v => t + (H - t - b) * (1 - (v - lo) / (hi - lo));
   CH = {p: p.map(q => ({...q, x: X(q.t), y: Y(q.v)})), f}; const e = CH.p[p.length - 1], ticks = [lo + (hi - lo) * 0.08, (lo + hi) / 2, hi - (hi - lo) * 0.08];
-  return `<svg viewBox="0 0 ${W} ${H}" id="ch" role="img" aria-label="Line chart. Values are listed in the table below.">${ticks.map(v => `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#363d43"/><text x="${W - r + 8}" y="${Y(v) + 4}">${f(v)}</text>`).join('')}
-<polyline fill="none" stroke="#d58c14" stroke-width="2" stroke-linejoin="round" points="${CH.p.map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')}"/><g id="dot"><line x1="${e.x}" x2="${e.x}" y1="${t}" y2="${H - b}" stroke="#a5abaf" stroke-width="0"/><circle cx="${e.x}" cy="${e.y}" r="5" fill="#d58c14" stroke="#1e2327" stroke-width="2"/></g>
+  return `<svg viewBox="0 0 ${W} ${H}" id="ch" role="img" aria-label="Line chart. Values are listed in the table below.">${ticks.map(v => `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${W - r + 8}" y="${Y(v) + 4}">${f(v)}</text>`).join('')}
+<polyline fill="none" stroke="var(--ac)" stroke-width="2" stroke-linejoin="round" points="${CH.p.map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')}"/><g id="dot"><line x1="${e.x}" x2="${e.x}" y1="${t}" y2="${H - b}" stroke="#a5abaf" stroke-width="0"/><circle cx="${e.x}" cy="${e.y}" r="5" fill="var(--ac)" stroke="var(--card)" stroke-width="2"/></g>
 <text x="${l}" y="${H - 5}">${day(t0)}</text><text x="${W - r}" y="${H - 5}" text-anchor="end">${day(t1)}</text></svg>`;
 }
 function chartAt(ev) { const s = ev.target.closest && ev.target.closest('#ch'); if (!s || !CH) return; const b = s.getBoundingClientRect(), x = (ev.clientX - b.left) / b.width * 360, q = CH.p.reduce((a, c) => Math.abs(c.x - x) < Math.abs(a.x - x) ? c : a);
@@ -296,7 +366,9 @@ ${id ? '' : `<label class="f"><span>What to track</span><select id="xk">${Object
 
 /* ---------- Settings, backup and import ---------- */
 const syncText = () => !S.set.url ? 'Not set up yet. Until it is, your data is only on this phone.' : syncErr ? `Not backed up: ${syncErr}. It will retry.` : S.synced >= S.changed && S.synced ? `Backed up ${new Date(S.synced).toLocaleString()}.` : 'Changes waiting to be backed up.';
-SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="cols"><div class="card"><h3>Workout</h3>
+SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="cols"><div class="card"><h3>Look</h3><div class="chips" style="flex-wrap:wrap">${Object.entries(LOOKS).map(([n, l]) => `<button data-a="look" data-n="${n}" class="${l[0] === S.set.bg && l[1] === S.set.ac && l[2] === S.set.font ? 'on' : ''}">${n}</button>`).join('')}</div>
+<label class="f"><span>Background</span><select data-s="bg">${Object.entries(BGS).map(([k, b]) => `<option value="${k}" ${S.set.bg === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label><label class="f"><span>Font</span><select data-s="font">${Object.entries(FONTS).map(([k, n]) => `<option value="${k}" ${S.set.font === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+<p class="dim sm">Highlight color</p><div class="sw">${Object.entries(ACS).map(([k, c]) => `<button data-a="accent" data-n="${k}" aria-label="${k}" style="background:${c}" class="${S.set.ac === k ? 'on' : ''}"></button>`).join('')}</div></div><div class="card"><h3>Workout</h3>
 <label class="f"><span>Units (your saved numbers convert automatically)</span><select data-s="unit"><option value="lb" ${U() === 'lb' ? 'selected' : ''}>Pounds and miles</option><option value="kg" ${U() === 'kg' ? 'selected' : ''}>Kilograms and kilometers</option></select></label>
 <label class="f"><span>Default rest timer (minutes:seconds)</span><input inputmode="numeric" data-s="rest" value="${clock(S.set.rest)}"></label>
 <label class="c"><input type="checkbox" data-s="awake" ${S.set.awake ? 'checked' : ''}>Keep the screen on during workouts</label><label class="c"><input type="checkbox" data-s="sound" ${S.set.sound ? 'checked' : ''}>Play a sound when rest is over</label><button class="wide" data-a="testRing">Test the alert</button></div>
@@ -325,11 +397,11 @@ function addPack(o) {
       let x = allEx().find(a => a.n.toLowerCase() === String(e.n).toLowerCase());
       if (!x) { x = {id: 'c' + uid(), n: String(e.n), m: String(e.m || 'other'), e: String(e.e || 'other'), k: KINDS[e.k] ? e.k : 'wr'}; S.custom.push(x); }
       if (S.over[x.id]?.rest == null && e.rest != null) setOver(x.id, {rest: +e.rest || 0});
-      return cleanEx({x: x.id, rest: e.rest ?? restFor(x.id), note: e.note, sets: e.sets}); })});
+      return cleanEx({x: x.id, rest: e.rest ?? restFor(x.id), note: e.note, tag: e.tag, sets: e.sets}); })});
     save(); tab('home'); toast('Routines added'); });
 }
 function restore(text) { let o; try { o = JSON.parse(text); } catch (e) { return toast('That isn\'t a Lift Log backup file'); } if (o && o.pack === 'routines') return addPack(o); if (!o || !Array.isArray(o.workouts) || !Array.isArray(o.routines)) return toast('That isn\'t a Lift Log backup file');
-  ask('Replace everything on this phone?', `The backup has ${o.workouts.length} workouts and ${o.routines.length} routines. This phone has ${S.workouts.length} and ${S.routines.length}.`, 'Replace with backup', () => { const {url, key} = S.set; S = clean(o); S.set.url = url; S.set.key = key; loadBad = false; save(); render(); toast('Backup restored'); }); }
+  ask('Replace everything on this phone?', `The backup has ${o.workouts.length} workouts and ${o.routines.length} routines. This phone has ${S.workouts.length} and ${S.routines.length}.`, 'Replace with backup', () => { const {url, key} = S.set; S = clean(o); S.set.url = url; S.set.key = key; dress(); loadBad = false; save(); render(); toast('Backup restored'); }); }
 function csv(t) { const out = []; let row = [], f = '', q = false; t = t.replace(/^\uFEFF/, ''); for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f); out.push(row); row = []; f = ''; } else if (c !== '\r') f += c; } if (f || row.length) { row.push(f); out.push(row); } return out; }
 function importHevy(text) {
   const rows = csv(text), H = (rows.shift() || []).map(h => h.trim().toLowerCase()), at = n => H.indexOf(n), T = at('exercise_title'), st = at('start_time');
@@ -358,7 +430,7 @@ function importHevy(text) {
 let fileFor = '';
 
 /* ---------- Taps ---------- */
-const ctxOf = el => { const r = el.closest('.sg'), c = el.closest('.card[data-c]') || r; return {c: c?.dataset.c, i: +c?.dataset.i, j: r ? +r.dataset.j : -1}; };
+const ctxOf = el => { const r = el.closest('[data-j]'), c = el.closest('.card[data-c], .card-a') || r; return {c: c?.dataset.c, i: +c?.dataset.i, j: r ? +r.dataset.j : -1}; };
 let mctx = null; // which exercise or set an open pop-up is about
 const fromWorkout = w => ({id: uid(), name: w.name, mode: 'last', ex: w.ex.map(e => ({...copy(e), rest: e.rest || restFor(e.x)}))});
 const ACT = {
@@ -382,18 +454,18 @@ const ACT = {
   delSet: (d, el) => { const {c, i, j} = ctxOf(el); target(c).ex[i].sets.splice(j, 1); saveCtx(c); refreshCard(c, i); },
   setType: (d, el) => { mctx = ctxOf(el); sheet(`<h3>Set type</h3>${[['N', 'Normal set'], ['W', 'Warm-up (not counted in records)'], ['D', 'Drop set'], ['F', 'To failure']].map(t => `<button data-a="setT" data-t="${t[0]}">${t[1]}</button>`).join('')}<button class="bad" data-a="rmSet">Remove this set</button>`); },
   setT: d => { const {c, i, j} = mctx; target(c).ex[i].sets[j].t = d.t; saveCtx(c); closeSheet(); refreshCard(c, i); },
-  rmSet: () => { const {c, i, j} = mctx, e = target(c).ex[i]; e.sets.splice(j, 1); if (e.hint) e.hint.splice(j, 1); saveCtx(c); closeSheet(); refreshCard(c, i); },
-  exMenu: (d, el) => { mctx = ctxOf(el); const n = target(mctx.c).ex.length; sheet(`<h3>${esc(EX(target(mctx.c).ex[mctx.i].x).n)}</h3><button data-a="swap">Swap for another exercise</button>${mctx.i > 0 ? '<button data-a="mv" data-n="-1">Move up</button>' : ''}${mctx.i < n - 1 ? '<button data-a="mv" data-n="1">Move down</button>' : ''}<button data-a="note">Note</button>${mctx.c === 'a' ? '<button data-a="seeX">Records and how-to</button>' : ''}<button class="bad" data-a="rmEx">Remove exercise</button>`); },
-  mv: d => { const {c, i} = mctx, L = target(c).ex, k = i + +d.n; [L[i], L[k]] = [L[k], L[i]]; saveCtx(c); closeSheet(); render(); },
-  rmEx: () => { const {c, i} = mctx; const f = () => { target(c).ex.splice(i, 1); saveCtx(c); closeSheet(); render(); }; const n = c === 'a' ? A.ex[i].sets.filter(s => s.ok).length : 0; n ? ask('Remove exercise?', `${n} finished set${n > 1 ? 's' : ''} will be removed too.`, 'Remove exercise', f, true) : f(); },
+  rmSet: () => { const {c, i, j} = mctx, e = target(c).ex[i]; e.sets.splice(j, 1); if (e.hint) e.hint.splice(j, 1); if (e.prev) e.prev.splice(j, 1); sel = null; saveCtx(c); closeSheet(); refreshCard(c, i); },
+  exMenu: (d, el) => { mctx = ctxOf(el); const n = target(mctx.c).ex.length; sheet(`<h3>${esc(EX(target(mctx.c).ex[mctx.i].x).n)}</h3><button data-a="swap">Swap for another exercise</button>${mctx.i > 0 ? '<button data-a="mv" data-n="-1">Move up</button>' : ''}${mctx.i < n - 1 ? '<button data-a="mv" data-n="1">Move down</button>' : ''}<button data-a="note">Note</button>${mctx.c === 'e' ? '' : '<button data-a="pri">Priority</button>'}${mctx.c === 'a' ? '<button data-a="seeX">Records and how-to</button>' : ''}<button class="bad" data-a="rmEx">Remove exercise</button>`); },
+  mv: d => { const {c, i} = mctx, L = target(c).ex, k = i + +d.n; [L[i], L[k]] = [L[k], L[i]]; if (c === 'a') A.cur = k; saveCtx(c); closeSheet(); render(); },
+  rmEx: () => { const {c, i} = mctx; const f = () => { target(c).ex.splice(i, 1); if (c === 'a') { if (A.cur > i) A.cur--; sel = null; } saveCtx(c); closeSheet(); render(); }; const n = c === 'a' ? A.ex[i].sets.filter(s => s.ok).length : 0; n ? ask('Remove exercise?', `${n} finished set${n > 1 ? 's' : ''} will be removed too.`, 'Remove exercise', f, true) : f(); },
   seeX: () => { closeSheet(); go('exercise', {id: A.ex[mctx.i].x}); },
   note: () => { const e = target(mctx.c).ex[mctx.i]; sheet(`<h3>Note</h3><label class="f"><span>${esc(EX(e.x).n)}</span><textarea id="nt" rows="3">${esc(e.note)}</textarea></label><button class="pri" data-a="noteOk">Save note</button>`); },
   noteOk: () => { const {c, i} = mctx; target(c).ex[i].note = $('#nt').value.trim(); saveCtx(c); closeSheet(); refreshCard(c, i); },
   swap: () => { const {c, i} = mctx; closeSheet(); openPicker(true, ([x]) => { const L = target(c).ex, e = L[i];
     if (c !== 'a') { L[i] = {x, rest: e.rest, note: '', sets: e.sets.map(s => c === 'e' ? cleanSet(s) : {t: s.t})}; return; }
     const done = e.sets.filter(s => s.ok), left = e.sets.filter(s => !s.ok), n = makeActiveEx(x, (left.length ? left : [{}]).map(s => ({t: s.t})), 'last', e.rest);
-    if (done.length) { e.hint = e.sets.map((s, j) => s.ok ? e.hint[j] || {} : null).filter(Boolean); e.sets = done; L.splice(i + 1, 0, n); toast('Kept your finished sets and added the new exercise after them'); } else L[i] = n; saveA(); }); },
-  addEx: d => openPicker(false, ids => { for (const x of ids) if (d.c === 'a') A.ex.push(makeActiveEx(x, null, 'last')); else target(d.c).ex.push({x, rest: restFor(x), note: '', sets: d.c === 'r' ? (lastOf(x) || [{}, {}, {}]).map(s => ({...cleanSet(s), p: undefined})) : [{t: 'N'}]}); if (d.c === 'a') saveA(); }),
+    if (done.length) { e.hint = e.sets.map((s, j) => s.ok ? e.hint[j] || {} : null).filter(Boolean); e.sets = done; L.splice(i + 1, 0, n); A.cur = i + 1; toast('Kept your finished sets and added the new exercise after them'); } else { L[i] = n; A.cur = i; } sel = null; saveA(); }); },
+  addEx: d => openPicker(false, ids => { for (const x of ids) if (d.c === 'a') A.ex.push(makeActiveEx(x, null, 'last')); else target(d.c).ex.push({x, rest: restFor(x), note: '', sets: d.c === 'r' ? (lastOf(x) || [{}, {}, {}]).map(s => ({...cleanSet(s), p: undefined})) : [{t: 'N'}]}); if (d.c === 'a') { if (!A.ex[A.cur] || allDone(A.ex[A.cur])) A.cur = A.ex.findIndex(isTodo); saveA(); } }),
   pick: d => { if (pickOne) { const f = pickDone; f([d.id]); return back(); } picked = picked.includes(d.id) ? picked.filter(x => x !== d.id) : [...picked, d.id]; $('#xl').innerHTML = listHtml(true); $('#pd').textContent = `Add ${picked.length || ''} exercise${picked.length === 1 ? '' : 's'}`; },
   pickDone: () => { if (!picked.length) return toast('Tap the exercises you want first'); pickDone(picked); picked = []; back(); },
   mus: d => { M = d.m; const x = $('.chips').scrollLeft; render(); $('.chips').scrollLeft = x; scrollTo(0, 0); },
@@ -410,6 +482,16 @@ const ACT = {
   editW: d => { E = copy(S.workouts.find(w => w.id === d.id)); E0 = JSON.stringify(E); go('edit', {id: 'e' + d.id}); },
   saveE: () => { E.ex = E.ex.map(cleanEx).map(e => ({...e, sets: e.sets.filter(s => FIELDS.some(f => s[f] != null))})).filter(e => e.sets.length); if (!E.ex.length) return toast('A workout needs at least one set'); E.name = E.name.trim() || 'Workout'; S.workouts[S.workouts.findIndex(w => w.id === E.id)] = E; E = null; save(); back(); toast('Workout updated'); },
   delW: d => ask('Delete this workout?', 'It will be removed from your history and charts.', 'Delete workout', () => { S.workouts = S.workouts.filter(w => w.id !== d.id); save(); back(); }, true),
+  focusEx: d => { A.cur = +d.n; sel = null; saveA(); const y = scrollY; render(); scrollTo(0, y); toCur(); }, selSet: d => { sel = +d.n; refreshCard('a'); },
+  step: (d, el) => { const {i, j} = ctxOf(el), e = A.ex[i], s = e.sets[j], f = d.f, k = EX(e.x).k, by = {w: stepOf(e.x), r: 1, d: 0.1, s: k === 'dt' ? 30 : 5}[f], now = out(f, s[f] ?? e.hint[j]?.[f] ?? 0, e.x); s[f] = into(f, Math.max(0, Math.round((now + by * +d.n) * 100) / 100), e.x); saveA(); const n = el.parentNode.querySelector('input'); n.value = show(f, s[f], e.x); n.style.cssText = numStyle(n.value); },
+  rpe: (d, el) => { const {i, j} = ctxOf(el), s = A.ex[i].sets[j]; if (d.n === 'half') { if (!s.p) return toast('Pick an RPE first'); if (s.p < 10) s.p = s.p % 1 ? Math.floor(s.p) : s.p + 0.5; } else if (Math.floor(s.p || 0) === +d.n) delete s.p; else s.p = +d.n; saveA(); refreshCard('a', i); },
+  useTip: (d, el) => { const {i, j} = ctxOf(el), e = A.ex[i], t = tip(e, j); if (t?.use) { for (const f of ['w', 'r']) if (t.use[f] != null) e.sets[j][f] = t.use[f]; saveA(); refreshCard('a', i); } },
+  short: () => { if (!A.short && !A.ex.some(e => tagOf(e) === 'supp')) return toast('First mark exercises as extra: tap ⋯ on one, then Priority'); A.short = !A.short; sel = null; saveA(); render(); if (A.short) toast('Extra exercises hidden for today'); },
+  tableTog: () => { S.set.table = !S.set.table; save(); render(); scrollTo(0, 0); },
+  aMenu: () => sheet('<h3>Workout options</h3><button data-a="renameA">Rename workout</button><button class="bad" data-a="discard">Discard workout</button>'),
+  pri: () => { const e = target(mctx.c).ex[mctx.i], t = tagOf(e); sheet(`<h3>Priority</h3><p class="dim">“Short on time” hides extra exercises for the day.</p>${[['core', 'Core'], ['supp', 'Extra (supplemental)'], ['none', 'No priority']].map(o => `<button data-a="priSet" data-t="${o[0]}">${o[1]}${(t || 'none') === o[0] ? ' ✓' : ''}</button>`).join('')}`); },
+  priSet: d => { const {c, i} = mctx; target(c).ex[i].tag = d.t; saveCtx(c); closeSheet(); c === 'a' ? render() : refreshCard(c, i); },
+  look: d => { [S.set.bg, S.set.ac, S.set.font] = LOOKS[d.n]; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, accent: d => { S.set.ac = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); },
   none: () => {}, noteTog: (d, el) => el.classList.toggle('open'), body: () => go('body'),
   bwAdd: () => { const v = into('w', val($('#bw').value)); if (!v) return toast('Enter a weight first'); S.body = S.body.filter(b => new Date(b.t).toDateString() !== new Date().toDateString()); S.body.unshift({t: Date.now(), w: v}); save(); render(); toast('Weight saved'); },
   bwDel: d => ask('Delete this entry?', 'It will be removed from your body weight log.', 'Delete entry', () => { S.body = S.body.filter(b => b.t !== +d.t); save(); render(); }, true),
@@ -424,18 +506,18 @@ document.addEventListener('click', ev => { if (ev.target.id === 'shade') return 
 
 /* ---------- Typing ---------- */
 document.addEventListener('input', ev => { const el = ev.target, d = el.dataset;
-  if (d.in) { const {c, i, j} = ctxOf(el), x = target(c).ex[i], s = x.sets[j], v = d.in === 's' ? secs(el.value) : into(d.in, val(el.value), x.x); v == null ? delete s[d.in] : s[d.in] = v; saveCtx(c); }
+  if (d.in) { const {c, i, j} = ctxOf(el), x = target(c).ex[i], s = x.sets[j], v = d.in === 's' ? secs(el.value) : into(d.in, val(el.value), x.x); v == null ? delete s[d.in] : s[d.in] = v; saveCtx(c); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }
   else if ('q' in d) { Q = el.value; $('#xl').innerHTML = listHtml(V.s === 'pick'); }
   else if (d.r) R[d.r] = el.value; else if (d.e) E[d.e] = el.value; });
 document.addEventListener('change', async ev => { const el = ev.target, d = el.dataset;
-  if (d.in === 's') el.value = show('s', secs(el.value));
-  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'rest' || d.s === 'unit') render(); }
-  else if (d.kind) { setOver(d.kind, {k: el.value}); save(); render(); } else if (d.xunit) { setOver(d.xunit, {u: el.value || undefined}); save(); render(); } else if (d.xrest) { setOver(d.xrest, {rest: secs(el.value) ?? 0}); save(); el.value = clock(restFor(d.xrest)); }
+  if (d.in === 's') { el.value = show('s', secs(el.value)); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }
+  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'bg' || d.s === 'font') { dress(); render(); } if (d.s === 'rest' || d.s === 'unit') render(); }
+  else if (d.kind) { setOver(d.kind, {k: el.value}); save(); render(); } else if (d.xstep) { setOver(d.xstep, {step: +el.value || undefined}); save(); } else if (d.xunit) { setOver(d.xunit, {u: el.value || undefined}); save(); render(); } else if (d.xrest) { setOver(d.xrest, {rest: secs(el.value) ?? 0}); save(); el.value = clock(restFor(d.xrest)); }
   else if (el.id === 'fi' && el.files[0]) { const t = await el.files[0].text(); fileFor === 'csv' ? importHevy(t) : restore(t); } });
 document.addEventListener('focusin', ev => { if (ev.target.dataset.in && ev.target.select) ev.target.select(); });
 
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-render(); if (A) { ACT.resume(); } push();
+dress(); render(); if (A) { ACT.resume(); } push();
 // A link ending in #add=... opens the app and offers to add those routines
 if (location.hash.startsWith('#add=')) { try { const b = atob(location.hash.slice(5).replace(/-/g, '+').replace(/_/g, '/')); const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); history.replaceState(null, '', location.pathname); addPack(o); } catch (e) { toast('That routine link is incomplete'); } }

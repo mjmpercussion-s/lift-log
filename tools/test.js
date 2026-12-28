@@ -24,7 +24,7 @@ const ok = (c, m) => { console.log((c ? 'pass ' : 'FAIL ') + m); if (!c) fails++
   await inp(1, 0, 's').fill('130'); await inp(1, 0, 's').blur(); ok(await inp(1, 0, 's').inputValue() === '1:30', 'typing 130 means 1:30');
   await a('restMenu', 0); await t('[data-a="restSet"][data-n="120"]'); await wide('routine editor'); await shot('routine'); await a('saveR');
   // Workout 1
-  await a('startRoutine'); ok(await inp(0, 0, 'w').getAttribute('placeholder') === '135', 'preset weight is suggested');
+  await p.evaluate(() => { S.set.table = true; save(); }); await a('startRoutine'); ok(await inp(0, 0, 'w').getAttribute('placeholder') === '135', 'preset weight is suggested');
   await a('check', 0); let A = await D('active'); ok(A.ex[0].sets[0].ok && A.ex[0].sets[0].w === 135 && !A.ex[0].sets[0].p, 'one tap logs the suggested set without inventing an RPE');
   ok((await txt('#rest b')).match(/^(2:00|1:5\d)$/), 'rest timer starts at the exercise\'s own time'); await inp(0, 1, 'w').fill('140'); await inp(0, 1, 'p').selectOption('8.5'); await a('check', 1); await wide('live workout'); await shot('workout');
   await p.reload(); A = await D('active'); ok(A.ex[0].sets[1].w === 140 && await p.locator('.sg.ok').count() === 2, 'closing the app mid-workout loses nothing');
