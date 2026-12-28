@@ -45,6 +45,11 @@ const ok = (c, m) => { console.log((c ? 'pass ' : 'FAIL ') + m); if (!c) fails++
   await t('nav button', 1); await a('openW', 0); await a('editW'); await inp(0, 0, 'r').fill('9'); await a('saveE'); ok((await D('data')).workouts[0].ex[0].sets[0].r === 9, 'edit an old workout');
   // Body weight
   await t('nav button', 0); await a('body'); await p.fill('#bw', '180.5'); await a('bwAdd'); ok((await D('data')).body[0].w === 180.5, 'body weight log');
+  // Each unit is its own choice
+  await t('nav button', 3); await p.selectOption('[data-s="dist"]', 'km'); await p.selectOption('[data-s="bunit"]', 'kg'); await shot('units'); const un = await p.evaluate(() => [U(), DU(), wt(100), wt(180.5, BW), COL.d(), show('d', 1), into('d', 5), clean({set: {unit: 'kg'}}).set, clean({set: {unit: 'lb'}}).set, clean({set: {unit: 'lb', dist: 'km', bunit: 'kg'}}).set]);
+  ok(un[0] === 'lb' && un[1] === 'km' && un[2] === '100 lb' && un[3] === '81.87 kg' && un[4] === 'km' && +un[5] === 1.61 && Math.abs(un[6] - 3.10686) < 1e-4, 'pounds for lifting, km for distance, kilos for body weight ' + JSON.stringify(un.slice(0, 7)));
+  ok(un[7].dist === 'km' && un[7].bunit === 'kg' && un[8].dist === 'mi' && un[8].bunit === 'lb' && un[9].dist === 'km' && un[9].bunit === 'kg', 'older saved settings keep their units');
+  await t('nav button', 0); ok((await txt('#app')).includes('81.87 kg'), 'body weight shows in its own unit'); await a('body'); await p.fill('#bw', '80'); await a('bwAdd'); ok(Math.abs((await D('data')).body[0].w - 176.37) < 0.01, 'body weight typed in kilos'); await t('nav button', 3); await p.selectOption('[data-s="bunit"]', 'lb'); await p.selectOption('[data-s="dist"]', 'mi'); await t('nav button', 0); await a('body');
   // Hevy import (made-up sample in Hevy's column layout)
   await t('nav button', 3); const H = '"title","start_time","end_time","description","exercise_title","superset_id","exercise_notes","set_index","set_type","weight_lbs","reps","distance_miles","duration_seconds","rpe"\n';
   const day = n => ['Leg ""A"" day', `${n} Nov 2026, 17:20`, `${n} Nov 2026, 18:10`, ''].map(x => `"${x}"`).join(',');

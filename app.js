@@ -15,7 +15,7 @@ let toastT; const toast = m => { const t = $('#toast'); t.textContent = m; t.sty
 /* ---------- Saved data (this phone first) ---------- */
 const KEY = 'liftlog.data', AKEY = 'liftlog.active';
 const FIELDS = ['w', 'r', 'd', 's', 'p']; // weight, reps, distance, seconds, RPE
-const fresh = () => ({v: 1, custom: [], over: {}, routines: [], workouts: [], body: [], set: {unit: 'lb', rest: 90, awake: true, sound: true, url: '', key: ''}, changed: 0, synced: 0});
+const fresh = () => ({v: 1, custom: [], over: {}, routines: [], workouts: [], body: [], set: {unit: 'lb', dist: 'mi', bunit: 'lb', rest: 90, awake: true, sound: true, url: '', key: ''}, changed: 0, synced: 0});
 const arr = x => Array.isArray(x) ? x : [];
 const cleanSet = s => { const o = {t: ['N', 'W', 'D', 'F'].includes(s?.t) ? s.t : 'N'}; for (const f of FIELDS) { const n = val(s?.[f]); if (n != null) o[f] = n; } if (s?.ok) o.ok = 1; return o; };
 const TAGS = {core: 'CORE', supp: 'SUPPLEMENTAL', none: 'none'};
@@ -27,7 +27,10 @@ function clean(o) {
   f.routines = arr(o.routines).filter(r => r && r.id).map(r => ({id: String(r.id), name: String(r.name || 'Routine'), mode: r.mode === 'preset' ? 'preset' : 'last', ex: arr(r.ex).map(cleanEx)}));
   f.workouts = arr(o.workouts).filter(w => w && w.id && +w.start).map(w => ({id: String(w.id), name: String(w.name || 'Workout'), rid: w.rid || null, start: +w.start, end: +w.end || +w.start, ex: arr(w.ex).map(cleanEx)})).sort((a, b) => b.start - a.start);
   f.body = arr(o.body).filter(b => b && +b.t && +b.w > 0).map(b => ({t: +b.t, w: +b.w})).sort((a, b) => b.t - a.t);
-  Object.assign(f.set, o.set || {}); f.changed = +o.changed || 0; f.synced = +o.synced || 0;
+  Object.assign(f.set, o.set || {});
+  // Older versions had one setting for all units
+  const kg = f.set.unit === 'kg'; f.set.unit = kg ? 'kg' : 'lb'; if (!['mi', 'km'].includes(o.set?.dist)) f.set.dist = kg ? 'km' : 'mi'; if (!['lb', 'kg'].includes(o.set?.bunit)) f.set.bunit = f.set.unit;
+  f.changed = +o.changed || 0; f.synced = +o.synced || 0;
   return f;
 }
 const KINDS = {wr: 'Weight and reps', r: 'Reps (added weight optional)', t: 'Time', dt: 'Distance and time'};
@@ -73,7 +76,8 @@ const usage = () => { const u = {}; for (const w of S.workouts) for (const e of 
 const lastOf = (id, skip) => { for (const w of S.workouts) if (w.id !== skip) { const s = w.ex.filter(e => e.x === id).flatMap(e => e.sets); if (s.length) return s; } return null; };
 const sessions = id => S.workouts.map(w => ({w, sets: w.ex.filter(e => e.x === id).flatMap(e => e.sets)})).filter(x => x.sets.length);
 // Weights are always stored in pounds and distances in miles, then converted for display, so switching units never changes your data
-const U = id => (id && S.over[id]?.u) || S.set.unit, DU = () => S.set.unit === 'kg' ? 'km' : 'mi';
+// Lifting weight, distance and body weight each have their own unit. BW stands in for an exercise id.
+const BW = '*body', U = id => id === BW ? S.set.bunit : (id && S.over[id]?.u) || S.set.unit, DU = () => S.set.dist;
 const LB = 2.2046226218, KM = 1.609344;
 const out = (f, v, id) => v == null ? v : f === 'w' && U(id) === 'kg' ? v / LB : f === 'd' && DU() === 'km' ? v * KM : v;
 const into = (f, v, id) => v == null ? v : f === 'w' && U(id) === 'kg' ? v * LB : f === 'd' && DU() === 'km' ? v / KM : v;
@@ -127,7 +131,7 @@ ${loadBad ? '<div class="card bad">Your saved data could not be read. The damage
 ${S.routines.length ? `<div class="cols">${S.routines.map(r => `<div class="card"><div class="row"><h3 class="g">${esc(r.name)}</h3><button data-a="routineMenu" data-id="${esc(r.id)}" aria-label="Options for ${esc(r.name)}">⋯</button></div>
 <p class="dim sm">${esc(exList(r.ex)) || 'No exercises yet'}</p><button class="pri wide" data-a="startRoutine" data-id="${esc(r.id)}">Start</button></div>`).join('')}</div>`
 : `<div class="card"><p>No routines yet. Make one here, or import your Hevy workouts in Settings and turn past workouts into routines.</p></div>`}
-<h2>Body weight</h2><button class="card" data-a="body">${S.body[0] ? `<b class="num">${wt(S.body[0].w)}</b> <span class="dim">on ${day(S.body[0].t)}</span>` : 'Log your body weight'}</button>`;
+<h2>Body weight</h2><button class="card" data-a="body">${S.body[0] ? `<b class="num">${wt(S.body[0].w, BW)}</b> <span class="dim">on ${day(S.body[0].t)}</span>` : 'Log your body weight'}</button>`;
 
 /* ---------- Set table, shared by workouts, routines and edits ---------- */
 // ctx: 'a' = live workout, 'r' = routine editor, 'e' = editing an old workout
@@ -333,9 +337,9 @@ function saveRoutine() {
 function askLeaveRoutine() { if (JSON.stringify(R) === R0) { R = null; return back(); } ask('Leave without saving?', 'Your changes to this routine will be lost.', 'Leave without saving', () => { R = null; back(); }, true); }
 
 /* ---------- Body weight ---------- */
-SCREENS.body = () => `${topBar('Body weight')}<div class="card"><label class="f"><span>Today's weight (${U()})</span><input id="bw" inputmode="decimal" placeholder="${S.body[0] ? fmt(out('w', S.body[0].w)) : '–'}"></label><button class="pri wide" data-a="bwAdd">Save</button></div>
-${S.body.length > 1 ? `<div class="card"><h3>Body weight over time</h3><p class="dim sm num" id="tip">Tap the chart to see each entry</p>${chart([...S.body].reverse().map(b => ({t: b.t, v: b.w})), v => `${fmt(Math.round(out('w', v) * 10) / 10)} ${U()}`)}</div>` : ''}
-${S.body.map(b => `<div class="li"><button data-a="none">${day(b.t)} &nbsp; <b class="num">${wt(b.w)}</b></button><button data-a="bwDel" data-t="${b.t}" aria-label="Delete entry">×</button></div>`).join('')}`;
+SCREENS.body = () => `${topBar('Body weight')}<div class="card"><label class="f"><span>Today's weight (${U(BW)})</span><input id="bw" inputmode="decimal" placeholder="${S.body[0] ? fmt(out('w', S.body[0].w, BW)) : '–'}"></label><button class="pri wide" data-a="bwAdd">Save</button></div>
+${S.body.length > 1 ? `<div class="card"><h3>Body weight over time</h3><p class="dim sm num" id="tip">Tap the chart to see each entry</p>${chart([...S.body].reverse().map(b => ({t: b.t, v: b.w})), v => `${fmt(Math.round(out('w', v, BW) * 10) / 10)} ${U(BW)}`)}</div>` : ''}
+${S.body.map(b => `<div class="li"><button data-a="none">${day(b.t)} &nbsp; <b class="num">${wt(b.w, BW)}</b></button><button data-a="bwDel" data-t="${b.t}" aria-label="Delete entry">×</button></div>`).join('')}`;
 
 /* ---------- History ---------- */
 let histN = 30;
@@ -394,7 +398,7 @@ const syncText = () => !S.set.url ? 'Not set up yet. Until it is, your data is o
 SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="cols"><div class="card"><h3>Look</h3><div class="chips" style="flex-wrap:wrap">${Object.entries(MODES).map(([k, n]) => `<button data-a="mode" data-n="${k}" aria-pressed="${S.set.mode === k}" class="${S.set.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div><p class="dim sm">Color scheme</p><div class="chips" style="flex-wrap:wrap">${Object.entries(LOOKS).map(([n, l]) => `<button data-a="look" data-n="${n}" class="${lookOn(l) ? 'on' : ''}">${n}</button>`).join('')}</div>
 ${S.set.mode === 'light' ? '' : `<label class="f"><span>Dark background</span><select data-s="bg">${Object.entries(BGS).map(([k, b]) => `<option value="${k}" ${S.set.bg === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label>`}${S.set.mode === 'dark' ? '' : `<label class="f"><span>Light background</span><select data-s="bgl">${Object.entries(BGL).map(([k, b]) => `<option value="${k}" ${S.set.bgl === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label>`}<label class="f"><span>Font</span><select data-s="font">${Object.entries(FONTS).map(([k, n]) => `<option value="${k}" ${S.set.font === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
 <p class="dim sm">Highlight color</p><div class="sw">${Object.keys(ACS).map(k => `<button data-a="accent" data-n="${k}" aria-label="${k}" style="background:${fillOf(k)}" class="${S.set.ac === k ? 'on' : ''}"></button>`).join('')}</div></div><div class="card"><h3>Workout</h3>
-<label class="f"><span>Units (your saved numbers convert automatically)</span><select data-s="unit"><option value="lb" ${U() === 'lb' ? 'selected' : ''}>Pounds and miles</option><option value="kg" ${U() === 'kg' ? 'selected' : ''}>Kilograms and kilometers</option></select></label>
+<label class="f"><span>Lifting weight</span><select data-s="unit"><option value="lb" ${S.set.unit === 'lb' ? 'selected' : ''}>Pounds</option><option value="kg" ${S.set.unit === 'kg' ? 'selected' : ''}>Kilograms</option></select></label><label class="f"><span>Distance</span><select data-s="dist"><option value="mi" ${S.set.dist === 'mi' ? 'selected' : ''}>Miles</option><option value="km" ${S.set.dist === 'km' ? 'selected' : ''}>Kilometers</option></select></label><label class="f"><span>Body weight</span><select data-s="bunit"><option value="lb" ${S.set.bunit === 'lb' ? 'selected' : ''}>Pounds</option><option value="kg" ${S.set.bunit === 'kg' ? 'selected' : ''}>Kilograms</option></select></label><p class="dim sm">Saved numbers convert automatically. To use a different weight unit for one exercise, open it under Exercises.</p>
 <label class="f"><span>Default rest timer (minutes:seconds)</span><input inputmode="numeric" data-s="rest" value="${clock(S.set.rest)}"></label>
 <label class="c"><input type="checkbox" data-s="awake" ${S.set.awake ? 'checked' : ''}>Keep the screen on during workouts</label><label class="c"><input type="checkbox" data-s="sound" ${S.set.sound ? 'checked' : ''}>Play a sound when rest is over</label><button class="wide" data-a="testRing">Test the alert</button></div>
 <div class="card"><h3>Google Sheet backup</h3><p class="dim" id="sync">${esc(syncText())}</p><label class="f"><span>Sheet web app link</span><input data-s="url" value="${esc(S.set.url)}" placeholder="https://script.google.com/…/exec" autocapitalize="off"></label><label class="f"><span>Private code</span><input data-s="key" type="password" autocomplete="off" value="${esc(S.set.key)}"></label><div class="stack"><button class="pri" data-a="syncNow">Back up now</button><button data-a="sheetLoad">Restore from Google Sheet</button></div></div>
@@ -518,7 +522,7 @@ const ACT = {
   priSet: d => { const {c, i} = mctx; target(c).ex[i].tag = d.t; saveCtx(c); closeSheet(); c === 'a' ? render() : refreshCard(c, i); },
   look: d => { [S.set.bg, S.set.bgl, S.set.ac, S.set.font] = LOOKS[d.n]; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, mode: d => { S.set.mode = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, accent: d => { S.set.ac = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); },
   none: () => {}, noteTog: (d, el) => el.classList.toggle('open'), body: () => go('body'),
-  bwAdd: () => { const v = into('w', val($('#bw').value)); if (!v) return toast('Enter a weight first'); S.body = S.body.filter(b => new Date(b.t).toDateString() !== new Date().toDateString()); S.body.unshift({t: Date.now(), w: v}); save(); render(); toast('Weight saved'); },
+  bwAdd: () => { const v = into('w', val($('#bw').value), BW); if (!v) return toast('Enter a weight first'); S.body = S.body.filter(b => new Date(b.t).toDateString() !== new Date().toDateString()); S.body.unshift({t: Date.now(), w: v}); save(); render(); toast('Weight saved'); },
   bwDel: d => ask('Delete this entry?', 'It will be removed from your body weight log.', 'Delete entry', () => { S.body = S.body.filter(b => b.t !== +d.t); save(); render(); }, true),
   share: async d => { const w = S.workouts.find(w => w.id === d.id), text = letter(w, lastDone?.id === w.id ? lastDone.wins : []).join('\n'); try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast('Copied, ready to paste'); } } catch (e) { if (e.name !== 'AbortError') toast('Sharing didn\'t work on this browser'); } },
   testRing: () => { unlockSound(); setTimeout(ring, 80); },
@@ -537,7 +541,7 @@ document.addEventListener('input', ev => { const el = ev.target, d = el.dataset;
   else if (d.r) R[d.r] = el.value; else if (d.e) E[d.e] = el.value; });
 document.addEventListener('change', async ev => { const el = ev.target, d = el.dataset;
   if (d.in === 's') { el.value = show('s', secs(el.value)); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }
-  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'bg' || d.s === 'bgl' || d.s === 'font') { dress(); render(); } if (d.s === 'rest' || d.s === 'unit') render(); }
+  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'bg' || d.s === 'bgl' || d.s === 'font') { dress(); render(); } if (['rest', 'unit', 'dist', 'bunit'].includes(d.s)) render(); }
   else if (d.kind) { setOver(d.kind, {k: el.value}); save(); render(); } else if (d.xstep) { setOver(d.xstep, {step: +el.value || undefined}); save(); } else if (d.xunit) { setOver(d.xunit, {u: el.value || undefined}); save(); render(); } else if (d.xrest) { setOver(d.xrest, {rest: secs(el.value) ?? 0}); save(); el.value = clock(restFor(d.xrest)); }
   else if (el.id === 'fi' && el.files[0]) { const t = await el.files[0].text(); fileFor === 'csv' ? importHevy(t) : restore(t); } });
 document.addEventListener('focusin', ev => { if (ev.target.dataset.in && ev.target.select) ev.target.select(); });

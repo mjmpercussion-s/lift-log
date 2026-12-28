@@ -3,7 +3,7 @@
 - Plain HTML and JavaScript, no build step. `index.html` (layout and styles), `app.js` (everything else), `exercises.js` (exercise library), `sw.js` (works offline), `sheet/Code.gs` (Google Sheet backup script).
 - This repo is public. Never commit workout data, sheet links or private codes.
 - Data lives in localStorage: `liftlog.data` (everything saved) and `liftlog.active` (workout in progress). `clean()` must accept data from every older version.
-- Weights are stored in pounds and distances in miles, and converted only for display and typing.
+- Weights are stored in pounds and distances in miles, and converted only for display and typing. Lifting weight, distance and body weight each have their own unit setting (`unit`, `dist`, `bunit`): never group them.
 - Run `node tools/test.js` and `node tools/test-big.js` before every push (they can run at the same time). They play through the app on a phone-size screen.
 - When a listed file is added, add it to FILES in `sw.js`.
 - Primary layout is a narrow phone screen; wide (unfolded) screens get two columns.
