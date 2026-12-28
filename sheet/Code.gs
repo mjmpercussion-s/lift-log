@@ -1,10 +1,10 @@
-// Lift Log: private backup to your own Google Sheet.
+// Dear Deadlift: private backup to your own Google Sheet.
 // Paste this whole file into the sheet's Apps Script editor (Extensions > Apps Script),
 // then change the KEY line to your own private code.
 const KEY = 'PUT-YOUR-PRIVATE-CODE-HERE';
 const COLS = ['Date', 'Workout', 'Exercise', 'Set', 'Type', 'Weight', 'Reps', 'RPE', 'Distance', 'Seconds', 'Exercise note', 'Workout ID'];
 
-function doGet() { return reply({ok: true, msg: 'Lift Log sheet is working.'}); }
+function doGet() { return reply({ok: true, msg: 'Dear Deadlift sheet is working.'}); }
 
 function doPost(e) {
   let d;

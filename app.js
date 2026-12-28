@@ -40,12 +40,28 @@ function save() { S.changed = Date.now(); const ok = put(KEY, S); clearTimeout(s
 const saveA = () => put(AKEY, A);
 
 /* ---------- Looks ---------- */
+// Every look has a dark and a light background. `mode` is auto (follow the phone), light or dark.
 const BGS = {board: ['Black', '#0f0f10'], chalk: ['Chalkboard green', '#26302d'], navy: ['Navy', '#0e1526']};
+const BGL = {white: ['White', '#ffffff'], gray: ['Light gray', '#e9eaec'], sky: ['Light blue', '#e3edf8'], sage: ['Light green', '#e6eee6'], paper: ['Notebook paper', '#ece6d6']};
+const MODES = {auto: 'Follow phone', light: 'Light', dark: 'Dark'};
 const ACS = {yellow: '#ffde1a', orange: '#ff9f43', peach: '#f6c9b8', green: '#6fe39a', blue: '#7cc4ff', pink: '#ff9ad1', white: '#f4f4f4'};
-const FONTS = {board: 'Scoreboard', plain: 'Plain', chalk: 'Chalk titles'};
-const LOOKS = {Scoreboard: ['board', 'yellow', 'board'], Chalkboard: ['chalk', 'peach', 'chalk'], Navy: ['navy', 'blue', 'board'], Simple: ['board', 'white', 'plain']};
-function dress() { const s = S.set, r = document.documentElement; s.bg = BGS[s.bg] ? s.bg : 'board'; s.ac = ACS[s.ac] ? s.ac : 'yellow'; s.font = FONTS[s.font] ? s.font : 'board';
-  r.dataset.bg = s.bg; r.dataset.font = s.font; r.style.setProperty('--ac', ACS[s.ac]); $('meta[name=theme-color]').content = BGS[s.bg][1]; }
+// Darker versions of the same colors, readable on light backgrounds
+const ACP = {yellow: '#17181a', orange: '#964300', peach: '#963d25', green: '#19603a', blue: '#1b4d8c', pink: '#952662', white: '#33363d'};
+const lightQ = matchMedia('(prefers-color-scheme: light)'), isLight = () => S.set.mode === 'light' || (S.set.mode !== 'dark' && lightQ.matches);
+const accOf = k => (isLight() ? ACP : ACS)[k];
+// Yellow, orange and peach turn muddy when darkened, so their buttons stay bright on light backgrounds
+const fillOf = k => isLight() && !['yellow', 'orange', 'peach'].includes(k) ? ACP[k] : ACS[k], inkOf = k => fillOf(k) === ACP[k] ? '#fff' : '#111';
+const FONTS = {board: 'Scoreboard', plain: 'Plain', chalk: 'Chalk titles', pencil: 'Pencil titles'};
+// dark background, light background, highlight, font
+const LOOKS = {Scoreboard: ['board', 'white', 'yellow', 'board'], Chalkboard: ['chalk', 'sage', 'peach', 'chalk'], Notebook: ['board', 'paper', 'blue', 'pencil'], Blue: ['navy', 'sky', 'blue', 'board'], Simple: ['board', 'gray', 'white', 'plain']};
+const lookOn = l => l[0] === S.set.bg && l[1] === S.set.bgl && l[2] === S.set.ac && l[3] === S.set.font;
+function dress() {
+  const s = S.set, r = document.documentElement, has = (o, k, d) => Object.hasOwn(o, k) ? k : d;
+  s.mode = has(MODES, s.mode, 'auto'); s.bg = has(BGS, s.bg, 'board'); s.bgl = has(BGL, s.bgl, 'white'); s.ac = has(ACS, s.ac, 'yellow'); s.font = has(FONTS, s.font, 'board');
+  const L = isLight(); r.dataset.mode = L ? 'light' : 'dark'; r.dataset.bg = L ? s.bgl : s.bg; r.dataset.font = s.font; r.style.setProperty('--ac', accOf(s.ac)); r.style.setProperty('--fill', fillOf(s.ac)); r.style.setProperty('--acink', inkOf(s.ac)); $('meta[name=theme-color]').content = (L ? BGL[s.bgl] : BGS[s.bg])[1];
+}
+// The phone switched between light and dark: recolor without redrawing, so nothing being typed is lost
+lightQ.addEventListener('change', () => { dress(); document.querySelectorAll('.sw button').forEach(b => b.style.background = fillOf(b.dataset.n)); });
 
 /* ---------- Exercises ---------- */
 const BASE = new Map(LIB.map(a => [a[0], {id: a[0], n: a[1], m: a[2], e: a[3], k: a[4], m2: a[5], how: a[6]}]));
@@ -104,7 +120,7 @@ function render() {
 const topBar = (t, right = '') => `<div class="top"><button data-a="back" aria-label="Back">←</button><h1>${esc(t)}</h1>${right}</div>`;
 const exList = ex => ex.map(e => EX(e.x).n).join(', ');
 
-SCREENS.home = () => `<div class="top"><h1>Workout</h1></div>
+SCREENS.home = () => `<div class="brand"><h1>Dear Deadlift,</h1><svg viewBox="0 0 218 9" preserveAspectRatio="none" aria-hidden="true"><path d="M2 5.5C38 2.5 71 7 108 4.2S178 6.4 216 3.4"/></svg><div class="dim">Your training log</div></div>
 ${loadBad ? '<div class="card bad">Your saved data could not be read. The damaged copy was kept. Restore from a backup in Settings before logging anything new.</div>' : ''}
 <button class="pri wide" data-a="${A ? 'resume' : 'startEmpty'}">${A ? 'Continue current workout' : 'Start empty workout'}</button>
 <div class="row"><h2 class="g">Routines</h2><button class="ghost" data-a="newRoutine">+ New routine</button></div>
@@ -229,22 +245,31 @@ function discard() { A = null; saveA(); stopRest(); unwake(); stack = []; V = {s
 let lastDone = null; // the finished workout as planned, for updating its routine
 function doFinish() {
   const w = {id: A.id, name: A.name, rid: A.rid, start: A.start, end: Date.now(), ex: A.ex.map(e => ({x: e.x, rest: e.rest, note: e.note, sets: e.sets.filter(s => s.ok).map(({ok, ...s}) => s)})).filter(e => e.sets.length)};
-  const prs = [];
+  const prs = [], wins = [];
   for (const id of new Set(w.ex.map(e => e.x))) {
     const old = sessions(id).flatMap(s => s.sets); if (!old.length) continue;
     const now = w.ex.filter(e => e.x === id).flatMap(e => e.sets);
-    for (const [n, f, sh] of MEAS[EX(id).k]) { const a = best(old, f), b = best(now, f); if (b > a + 0.01) prs.push(`${EX(id).n}: ${n.toLowerCase()} ${sh(b, id)} (was ${a ? sh(a, id) : 'none'})`); }
+    let win = ''; for (const [n, f, sh] of MEAS[EX(id).k]) { const a = best(old, f), b = best(now, f); if (b > a + 0.01) prs.push(`${EX(id).n}: ${n.toLowerCase()} ${sh(b, id)} (was ${a ? sh(a, id) : 'none'})`), win = `${EX(id).n} (${n.toLowerCase()} ${sh(b, id)})`; }
+    if (win) wins.push(win);
   }
   const r = S.routines.find(r => r.id === A.rid), sig = ex => JSON.stringify(ex.map(e => [e.x, e.rest, e.note || '', e.tag || '', e.sets.map(s => s.t)]));
-  lastDone = {id: w.id, prs, plan: A.ex.map(cleanEx), changed: !!r && sig(r.ex) !== sig(A.ex), rid: r ? r.id : null, msg: ''};
+  lastDone = {id: w.id, prs, wins, plan: A.ex.map(cleanEx), changed: !!r && sig(r.ex) !== sig(A.ex), rid: r ? r.id : null, msg: ''};
   S.workouts.unshift(w); S.workouts.sort((a, b) => b.start - a.start);
   if (!save()) { S.workouts = S.workouts.filter(x => x !== w); return; }  // storage full: keep the live workout
   A = null; saveA(); stopRest(); unwake(); stack = [{s: 'home'}]; V = {s: 'summary'}; render(); scrollTo(0, 0);
 }
+// The finished workout as a short letter, also used for sharing
+function letter(w, wins = []) {
+  const n = w.ex.reduce((a, e) => a + e.sets.length, 0), m = Math.round((w.end - w.start) / 60000), v = Math.round(out('w', volume(w))), out1 = new Date(w.start).toDateString() === new Date().toDateString() ? 'Today' : `On ${day(w.start)}`;
+  const l = [`${out1} I did ${w.name}: ${n} set${n === 1 ? '' : 's'}${m > 0 ? ` in ${m} minute${m === 1 ? '' : 's'}` : ''}${v ? `, ${v.toLocaleString()} ${U()} in total` : ''}.`];
+  if (wins.length) l.push(`New best${wins.length > 1 ? 's' : ''}: ${wins.slice(0, 3).join(', ')}${wins.length > 3 ? `, and ${wins.length - 3} more` : ''}.`);
+  return ['Dear Deadlift,', ...l];
+}
+const page = (w, wins) => `<div class="page">${letter(w, wins).map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
 SCREENS.summary = () => {
   const w = lastDone && S.workouts.find(w => w.id === lastDone.id); if (!w) return SCREENS.home();
   const r = S.routines.find(r => r.id === lastDone.rid);
-  return `<div class="top"><h1>Workout saved</h1></div>${stats(w)}
+  return `<div class="top"><h1>Workout saved</h1><button data-a="share" data-id="${esc(w.id)}">Share</button></div>${page(w, lastDone.wins)}
 ${lastDone.prs.length ? `<div class="card"><h3>New personal records</h3>${lastDone.prs.map(p => `<p>🏆 ${esc(p)}</p>`).join('')}</div>` : ''}
 ${lastDone.msg ? `<div class="card">${esc(lastDone.msg)}</div>` : r ? `<div class="card"><h3>${lastDone.changed ? `You changed “${esc(r.name)}”` : 'Routine'}</h3>
 <p class="dim">${lastDone.changed ? 'Update the routine to match today\'s exercises, order, sets, rest timers and notes, or keep the original?' : 'Want today\'s numbers to become the routine\'s preset weights and reps?'}</p>
@@ -318,7 +343,7 @@ SCREENS.history = () => `<div class="top"><h1>History</h1></div>${S.workouts.len
 SCREENS.workout = () => { const w = S.workouts.find(w => w.id === V.id); if (!w) return SCREENS.history();
   return `${topBar(w.name)}<p class="dim">${day(w.start)}, ${new Date(w.start).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</p>${stats(w)}
 <div class="cols">${w.ex.map(e => `<div class="card"><h3>${esc(EX(e.x).n)}</h3>${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}${e.sets.map((s, j) => `<p class="num"><span class="dim">${s.t === 'N' ? e.sets.slice(0, j + 1).filter(x => x.t !== 'W').length : ({W: 'Warm-up', D: 'Drop set', F: 'To failure'})[s.t]}</span> &nbsp;${esc(setText(s, EX(e.x).k, e.x))}</p>`).join('')}</div>`).join('')}</div>
-<div class="stack" style="margin-top:14px"><button class="pri" data-a="repeatW" data-id="${esc(w.id)}">Do this workout again</button><button data-a="toRoutine" data-id="${esc(w.id)}">Save as a routine</button><button data-a="editW" data-id="${esc(w.id)}">Edit workout</button><button class="bad" data-a="delW" data-id="${esc(w.id)}">Delete workout</button></div>`; };
+<div class="stack" style="margin-top:14px"><button class="pri" data-a="repeatW" data-id="${esc(w.id)}">Do this workout again</button><button data-a="toRoutine" data-id="${esc(w.id)}">Save as a routine</button><button data-a="share" data-id="${esc(w.id)}">Share</button><button data-a="editW" data-id="${esc(w.id)}">Edit workout</button><button class="bad" data-a="delW" data-id="${esc(w.id)}">Delete workout</button></div>`; };
 let E = null, E0 = '';
 SCREENS.edit = () => !E ? SCREENS.history() : `${topBar('Edit workout', '<button class="pri" data-a="saveE">Save</button>')}<label class="f"><span>Name</span><input data-e="name" value="${esc(E.name)}"></label>
 <div class="cols">${E.ex.map((e, i) => exCard('e', e, i)).join('')}</div><button class="wide" style="margin-top:14px" data-a="addEx" data-c="e">+ Add exercise</button>`;
@@ -366,9 +391,9 @@ ${id ? '' : `<label class="f"><span>What to track</span><select id="xk">${Object
 
 /* ---------- Settings, backup and import ---------- */
 const syncText = () => !S.set.url ? 'Not set up yet. Until it is, your data is only on this phone.' : syncErr ? `Not backed up: ${syncErr}. It will retry.` : S.synced >= S.changed && S.synced ? `Backed up ${new Date(S.synced).toLocaleString()}.` : 'Changes waiting to be backed up.';
-SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="cols"><div class="card"><h3>Look</h3><div class="chips" style="flex-wrap:wrap">${Object.entries(LOOKS).map(([n, l]) => `<button data-a="look" data-n="${n}" class="${l[0] === S.set.bg && l[1] === S.set.ac && l[2] === S.set.font ? 'on' : ''}">${n}</button>`).join('')}</div>
-<label class="f"><span>Background</span><select data-s="bg">${Object.entries(BGS).map(([k, b]) => `<option value="${k}" ${S.set.bg === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label><label class="f"><span>Font</span><select data-s="font">${Object.entries(FONTS).map(([k, n]) => `<option value="${k}" ${S.set.font === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-<p class="dim sm">Highlight color</p><div class="sw">${Object.entries(ACS).map(([k, c]) => `<button data-a="accent" data-n="${k}" aria-label="${k}" style="background:${c}" class="${S.set.ac === k ? 'on' : ''}"></button>`).join('')}</div></div><div class="card"><h3>Workout</h3>
+SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="cols"><div class="card"><h3>Look</h3><div class="chips" style="flex-wrap:wrap">${Object.entries(MODES).map(([k, n]) => `<button data-a="mode" data-n="${k}" aria-pressed="${S.set.mode === k}" class="${S.set.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div><p class="dim sm">Color scheme</p><div class="chips" style="flex-wrap:wrap">${Object.entries(LOOKS).map(([n, l]) => `<button data-a="look" data-n="${n}" class="${lookOn(l) ? 'on' : ''}">${n}</button>`).join('')}</div>
+${S.set.mode === 'light' ? '' : `<label class="f"><span>Dark background</span><select data-s="bg">${Object.entries(BGS).map(([k, b]) => `<option value="${k}" ${S.set.bg === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label>`}${S.set.mode === 'dark' ? '' : `<label class="f"><span>Light background</span><select data-s="bgl">${Object.entries(BGL).map(([k, b]) => `<option value="${k}" ${S.set.bgl === k ? 'selected' : ''}>${b[0]}</option>`).join('')}</select></label>`}<label class="f"><span>Font</span><select data-s="font">${Object.entries(FONTS).map(([k, n]) => `<option value="${k}" ${S.set.font === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+<p class="dim sm">Highlight color</p><div class="sw">${Object.keys(ACS).map(k => `<button data-a="accent" data-n="${k}" aria-label="${k}" style="background:${fillOf(k)}" class="${S.set.ac === k ? 'on' : ''}"></button>`).join('')}</div></div><div class="card"><h3>Workout</h3>
 <label class="f"><span>Units (your saved numbers convert automatically)</span><select data-s="unit"><option value="lb" ${U() === 'lb' ? 'selected' : ''}>Pounds and miles</option><option value="kg" ${U() === 'kg' ? 'selected' : ''}>Kilograms and kilometers</option></select></label>
 <label class="f"><span>Default rest timer (minutes:seconds)</span><input inputmode="numeric" data-s="rest" value="${clock(S.set.rest)}"></label>
 <label class="c"><input type="checkbox" data-s="awake" ${S.set.awake ? 'checked' : ''}>Keep the screen on during workouts</label><label class="c"><input type="checkbox" data-s="sound" ${S.set.sound ? 'checked' : ''}>Play a sound when rest is over</label><button class="wide" data-a="testRing">Test the alert</button></div>
@@ -376,7 +401,7 @@ SCREENS.settings = () => `<div class="top"><h1>Settings</h1></div><div class="co
 <div class="card"><h3>Add routines from a file</h3><p class="dim">For a routine file made from your screenshots. It adds to what you have.</p><button class="wide" data-a="file" data-f="json">Choose routine file</button></div>
 <div class="card"><h3>Backup file</h3><p class="dim">Saves everything in one file you can keep or move to another phone.</p><div class="stack"><button data-a="export">Export backup</button><button data-a="file" data-f="json">Restore from backup file</button></div></div>
 <div class="card"><h3>Import from Hevy</h3><p class="dim">In Hevy: Profile, Settings, Export &amp; Import Data, Export Data, Export Workouts. Then pick that file here. Importing twice won't make duplicates.</p><button class="wide" data-a="file" data-f="csv">Choose Hevy file</button></div></div>
-<input type="file" id="fi" hidden><p class="dim sm">Lift Log version 1 · ${S.workouts.length} workouts · exercise list from <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a></p>`;
+<input type="file" id="fi" hidden><p class="dim sm">Dear Deadlift version 1 · ${S.workouts.length} workouts · exercise list from <a href="https://github.com/yuhonas/free-exercise-db">free-exercise-db</a></p>`;
 let syncErr = '', pushing = false;
 const dump = () => { const o = copy(S); o.set.url = o.set.key = ''; return o; };
 async function call(body) { const c = new AbortController(), t = setTimeout(() => c.abort(), 45000); try { const r = await fetch(S.set.url, {method: 'POST', body: JSON.stringify({key: S.set.key, ...body}), signal: c.signal}); const j = await r.json(); if (!j.ok) throw Error(j.msg || 'sheet error'); return j; } finally { clearTimeout(t); } }
@@ -400,7 +425,7 @@ function addPack(o) {
       return cleanEx({x: x.id, rest: e.rest ?? restFor(x.id), note: e.note, tag: e.tag, sets: e.sets}); })});
     save(); tab('home'); toast('Routines added'); });
 }
-function restore(text) { let o; try { o = JSON.parse(text); } catch (e) { return toast('That isn\'t a Lift Log backup file'); } if (o && o.pack === 'routines') return addPack(o); if (!o || !Array.isArray(o.workouts) || !Array.isArray(o.routines)) return toast('That isn\'t a Lift Log backup file');
+function restore(text) { let o; try { o = JSON.parse(text); } catch (e) { return toast('That isn\'t a Dear Deadlift backup file'); } if (o && o.pack === 'routines') return addPack(o); if (!o || !Array.isArray(o.workouts) || !Array.isArray(o.routines)) return toast('That isn\'t a Dear Deadlift backup file');
   ask('Replace everything on this phone?', `The backup has ${o.workouts.length} workouts and ${o.routines.length} routines. This phone has ${S.workouts.length} and ${S.routines.length}.`, 'Replace with backup', () => { const {url, key} = S.set; S = clean(o); S.set.url = url; S.set.key = key; dress(); loadBad = false; save(); render(); toast('Backup restored'); }); }
 function csv(t) { const out = []; let row = [], f = '', q = false; t = t.replace(/^\uFEFF/, ''); for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f); out.push(row); row = []; f = ''; } else if (c !== '\r') f += c; } if (f || row.length) { row.push(f); out.push(row); } return out; }
 function importHevy(text) {
@@ -491,14 +516,15 @@ const ACT = {
   aMenu: () => sheet('<h3>Workout options</h3><button data-a="renameA">Rename workout</button><button class="bad" data-a="discard">Discard workout</button>'),
   pri: () => { const e = target(mctx.c).ex[mctx.i], t = tagOf(e); sheet(`<h3>Priority</h3><p class="dim">“Short on time” hides extra exercises for the day.</p>${[['core', 'Core'], ['supp', 'Extra (supplemental)'], ['none', 'No priority']].map(o => `<button data-a="priSet" data-t="${o[0]}">${o[1]}${(t || 'none') === o[0] ? ' ✓' : ''}</button>`).join('')}`); },
   priSet: d => { const {c, i} = mctx; target(c).ex[i].tag = d.t; saveCtx(c); closeSheet(); c === 'a' ? render() : refreshCard(c, i); },
-  look: d => { [S.set.bg, S.set.ac, S.set.font] = LOOKS[d.n]; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, accent: d => { S.set.ac = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); },
+  look: d => { [S.set.bg, S.set.bgl, S.set.ac, S.set.font] = LOOKS[d.n]; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, mode: d => { S.set.mode = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); }, accent: d => { S.set.ac = d.n; dress(); save(); const y = scrollY; render(); scrollTo(0, y); },
   none: () => {}, noteTog: (d, el) => el.classList.toggle('open'), body: () => go('body'),
   bwAdd: () => { const v = into('w', val($('#bw').value)); if (!v) return toast('Enter a weight first'); S.body = S.body.filter(b => new Date(b.t).toDateString() !== new Date().toDateString()); S.body.unshift({t: Date.now(), w: v}); save(); render(); toast('Weight saved'); },
   bwDel: d => ask('Delete this entry?', 'It will be removed from your body weight log.', 'Delete entry', () => { S.body = S.body.filter(b => b.t !== +d.t); save(); render(); }, true),
+  share: async d => { const w = S.workouts.find(w => w.id === d.id), text = letter(w, lastDone?.id === w.id ? lastDone.wins : []).join('\n'); try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast('Copied, ready to paste'); } } catch (e) { if (e.name !== 'AbortError') toast('Sharing didn\'t work on this browser'); } },
   testRing: () => { unlockSound(); setTimeout(ring, 80); },
   syncNow: async () => { if (!S.set.url) return toast('Add your sheet link first'); toast('Backing up…'); await push(true); toast(syncErr ? `Not backed up: ${syncErr}` : 'Backed up'); },
   sheetLoad: async () => { if (!S.set.url) return toast('Add your sheet link first'); toast('Loading…'); try { const j = await call({action: 'load'}); j.data ? restore(j.data) : toast('The sheet has no backup yet'); } catch (e) { toast(`Couldn't load: ${why(e)}`); } },
-  export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dump())], {type: 'application/json'})); a.download = `lift-log-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
+  export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dump())], {type: 'application/json'})); a.download = `dear-deadlift-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
   file: d => { fileFor = d.f; const f = $('#fi'); f.value = ''; f.click(); }
 };
 function editNew(r) { R = r; R0 = ''; go('routine', {id: r.id}); }
@@ -511,7 +537,7 @@ document.addEventListener('input', ev => { const el = ev.target, d = el.dataset;
   else if (d.r) R[d.r] = el.value; else if (d.e) E[d.e] = el.value; });
 document.addEventListener('change', async ev => { const el = ev.target, d = el.dataset;
   if (d.in === 's') { el.value = show('s', secs(el.value)); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }
-  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'bg' || d.s === 'font') { dress(); render(); } if (d.s === 'rest' || d.s === 'unit') render(); }
+  else if (d.s) { S.set[d.s] = el.type === 'checkbox' ? el.checked : d.s === 'rest' ? secs(el.value) ?? 90 : el.value.trim(); if (d.s === 'url' || d.s === 'key') { syncErr = ''; S.synced = 0; } save(); if (d.s === 'awake' && !S.set.awake) unwake(); if (d.s === 'bg' || d.s === 'bgl' || d.s === 'font') { dress(); render(); } if (d.s === 'rest' || d.s === 'unit') render(); }
   else if (d.kind) { setOver(d.kind, {k: el.value}); save(); render(); } else if (d.xstep) { setOver(d.xstep, {step: +el.value || undefined}); save(); } else if (d.xunit) { setOver(d.xunit, {u: el.value || undefined}); save(); render(); } else if (d.xrest) { setOver(d.xrest, {rest: secs(el.value) ?? 0}); save(); el.value = clock(restFor(d.xrest)); }
   else if (el.id === 'fi' && el.files[0]) { const t = await el.files[0].text(); fileFor === 'csv' ? importHevy(t) : restore(t); } });
 document.addEventListener('focusin', ev => { if (ev.target.dataset.in && ev.target.select) ev.target.select(); });
