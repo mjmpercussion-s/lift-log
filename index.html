@@ -72,6 +72,8 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{fill:var(--dim);font-si
 .stat{display:flex;gap:22px;flex-wrap:wrap;margin:8px 0}.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
 a{color:var(--ac)}
 .live{display:grid;gap:10px}.live.two{grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:14px;align-items:start}.live.two .cur{position:sticky;top:84px}.lst{display:grid;gap:10px}
+.duo{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px;height:calc(100dvh - 73px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}.pane{overflow-y:auto;overscroll-behavior:contain;padding:0 3px 120px;min-width:0}#app:has(.duo){padding-bottom:0}
+.pane .cols{grid-template-columns:minmax(0,1fr)}.pane .card.sel{outline:3px solid var(--ac);outline-offset:-3px}.pane .li.sel{background:var(--card2);border-radius:var(--rad)}.pane .li>button:first-child{padding:12px 10px}
 .mini{display:block;width:100%;text-align:left;background:var(--card);padding:10px 14px}.mini b{font-size:1.08em}.mini.sel{outline:3px solid var(--ac)}
 .tag{font-size:13px;font-weight:600;border:1.5px solid currentColor;border-radius:3px;padding:0 6px;white-space:nowrap}
 .cur{background:var(--cur);border-radius:var(--rad);border-left:6px solid var(--fill);padding:12px 14px 14px;scroll-margin-top:78px}.cur h3{font-size:27px;line-height:1.12}

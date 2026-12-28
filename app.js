@@ -109,14 +109,25 @@ function back() { const p = stack.pop() || {s: 'home'}; V = p; render(); scrollT
 // Android's back button: close a pop-up first, then go back one screen
 function arm() { if (!guard && (sheetOpen || V.s !== 'home')) { history.pushState(1, ''); guard = true; } }
 addEventListener('popstate', () => { guard = false; if (sheetOpen) closeSheet(); else if (V.s !== 'home') leave(); arm(); });
-function leave() { if (V.s === 'pick') { pickDone = null; } if (V.s === 'routine' && R) return askLeaveRoutine(); if (V.s === 'edit') return askLeaveEdit(); back(); }
+function leave() { if (V.s === 'pick') { pickDone = null; } if (V.s === 'routine' && R) return askLeaveRoutine(); if (V.s === 'edit') return askLeaveEdit(); if (LIST[V.s] && paired()) stack.pop(); back(); }
 function sheet(h) { $('#sheet').innerHTML = h; $('#shade').classList.add('on'); sheetOpen = true; arm(); $('#sheet').scrollTop = 0; }
 function closeSheet() { $('#shade').classList.remove('on'); sheetOpen = false; if (document.activeElement) document.activeElement.blur(); }
 let askYes = null;
 function ask(title, text, yes, fn, bad) { askYes = fn; sheet(`<h3>${esc(title)}</h3><p class="dim">${esc(text)}</p><button class="${bad ? 'bad' : 'pri'}" data-a="yes">${esc(yes)}</button><button data-a="close">Cancel</button>`); }
 const SCREENS = {};
+// Wide screens (Fold open): these tabs show their list on the left and the tapped item on the right
+const LIST = {exercise: 'exercises', workout: 'history'}, DETAIL = {exercises: 'exercise', history: 'workout'};
+const paired = () => wideQ.matches && !!(DETAIL[V.s] || (LIST[V.s] && stack[stack.length - 1]?.s === LIST[V.s]));
+const openIn = (s, id) => { if (!paired() || (V.s !== s && DETAIL[V.s] !== s)) return go(s, {id}); if (V.s !== s) stack.push({...V, y: 0}); V = {s, id}; render(); arm(); };
+const duo = (list, detail) => `<div class="duo"><div class="pane">${list}</div><div class="pane">${detail}</div></div>`;
+const listTop = () => { scrollTo(0, 0); const e = $('.pane'); if (e) e.scrollTop = 0; };
+let duoKey = '', duoId = '';
 function render() {
+  const pan = [...document.querySelectorAll('.duo>.pane')].map(e => [e.scrollTop, e.querySelector('.chips')?.scrollLeft || 0]);
+  const pk = paired() ? DETAIL[V.s] || V.s : '';
   $('#app').innerHTML = SCREENS[V.s]();
+  if (pk && pk === duoKey && pan.length) document.querySelectorAll('.duo>.pane').forEach((e, i) => { if (i && V.id !== duoId) return; e.scrollTop = pan[i][0]; const c = e.querySelector('.chips'); if (c) c.scrollLeft = pan[i][1]; });
+  duoKey = pk; duoId = V.id;
   const cur = {active: 'home', routine: 'home', summary: 'home', body: 'home', workout: 'history', edit: 'history', exercise: 'exercises'}[V.s] || V.s;
   $('nav').innerHTML = V.s === 'pick' ? '' : TABS.map(t => `<button data-a="tab" data-s="${t[0]}" class="${cur === t[0] ? 'on' : ''}">${t[1]}</button>`).join('');
   tick();
@@ -155,7 +166,7 @@ const refreshCard = (c, i) => { if (c === 'a' && !S.set.table) { const y = scrol
 const saveCtx = c => { if (c === 'a') saveA(); };
 
 /* ---------- Live workout ---------- */
-const wideQ = matchMedia('(min-width:680px)'); wideQ.addEventListener('change', () => { if (V.s === 'active') render(); });
+const wideQ = matchMedia('(min-width:680px)'); wideQ.addEventListener('change', () => { if (V.s === 'active' || DETAIL[V.s] || LIST[V.s]) render(); });
 let sel = null; // set picked by hand in the big view; otherwise the first one not done
 const tagOf = e => e.tag === 'none' ? '' : e.tag || (/\bSUPPLEMENTAL\b/.test(e.note) ? 'supp' : /\bCORE\b/.test(e.note) ? 'core' : '');
 const doneN = e => e.sets.filter(s => s.ok).length, allDone = e => e.sets.length > 0 && doneN(e) === e.sets.length;
@@ -338,16 +349,19 @@ function saveRoutine() {
 function askLeaveRoutine() { if (JSON.stringify(R) === R0) { R = null; return back(); } ask('Leave without saving?', 'Your changes to this routine will be lost.', 'Leave without saving', () => { R = null; back(); }, true); }
 
 /* ---------- Body weight ---------- */
-SCREENS.body = () => `${topBar('Body weight')}<div class="card"><label class="f"><span>Today's weight (${U(BW)})</span><input id="bw" inputmode="decimal" placeholder="${S.body[0] ? fmt(out('w', S.body[0].w, BW)) : '–'}"></label><button class="pri wide" data-a="bwAdd">Save</button></div>
+SCREENS.body = () => `${topBar('Body weight')}<div class="cols"><div class="lst"><div class="card"><label class="f"><span>Today's weight (${U(BW)})</span><input id="bw" inputmode="decimal" placeholder="${S.body[0] ? fmt(out('w', S.body[0].w, BW)) : '–'}"></label><button class="pri wide" data-a="bwAdd">Save</button></div>
 ${S.body.length > 1 ? `<div class="card"><h3>Body weight over time</h3><p class="dim sm num" id="tip">Tap the chart to see each entry</p>${chart([...S.body].reverse().map(b => ({t: b.t, v: b.w})), v => `${fmt(Math.round(out('w', v, BW) * 10) / 10)} ${U(BW)}`)}</div>` : ''}
-${S.body.map(b => `<div class="li"><button data-a="none">${day(b.t)} &nbsp; <b class="num">${wt(b.w, BW)}</b></button><button data-a="bwDel" data-t="${b.t}" aria-label="Delete entry">×</button></div>`).join('')}`;
+</div><div>${S.body.map(b => `<div class="li"><button data-a="none">${day(b.t)} &nbsp; <b class="num">${wt(b.w, BW)}</b></button><button data-a="bwDel" data-t="${b.t}" aria-label="Delete entry">×</button></div>`).join('')}</div></div>`;
 
 /* ---------- History ---------- */
 let histN = 30;
-SCREENS.history = () => `<div class="top"><h1>History</h1></div>${S.workouts.length ? `<div class="cols">${S.workouts.slice(0, histN).map(w => `<button class="card" data-a="openW" data-id="${esc(w.id)}"><h3>${esc(w.name)}</h3><span class="dim sm">${day(w.start)} · ${clock((w.end - w.start) / 1000)} · ${Math.round(out('w', volume(w))).toLocaleString()} ${U()}</span><p class="sm">${esc(exList(w.ex))}</p></button>`).join('')}</div>${S.workouts.length > histN ? '<button class="wide" style="margin-top:12px" data-a="more">Show more</button>' : ''}` : '<div class="card"><p>Finished workouts show up here.</p></div>'}`;
-SCREENS.workout = () => { const w = S.workouts.find(w => w.id === V.id); if (!w) return SCREENS.history();
-  return `${topBar(w.name)}<p class="dim">${day(w.start)}, ${new Date(w.start).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</p>${stats(w)}
-<div class="cols">${w.ex.map(e => `<div class="card"><h3>${esc(EX(e.x).n)}</h3>${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}${e.sets.map((s, j) => `<p class="num"><span class="dim">${s.t === 'N' ? e.sets.slice(0, j + 1).filter(x => x.t !== 'W').length : ({W: 'Warm-up', D: 'Drop set', F: 'To failure'})[s.t]}</span> &nbsp;${esc(setText(s, EX(e.x).k, e.x))}</p>`).join('')}</div>`).join('')}</div>
+const histHtml = on => `<div class="top"><h1>History</h1></div>${S.workouts.length ? `<div class="cols">${S.workouts.slice(0, histN).map(w => `<button class="card ${w.id === on ? 'sel' : ''}" data-a="openW" data-id="${esc(w.id)}"><h3>${esc(w.name)}</h3><span class="dim sm">${day(w.start)} · ${clock((w.end - w.start) / 1000)} · ${Math.round(out('w', volume(w))).toLocaleString()} ${U()}</span><p class="sm">${esc(exList(w.ex))}</p></button>`).join('')}</div>${S.workouts.length > histN ? '<button class="wide" style="margin-top:12px" data-a="more">Show more</button>' : ''}` : '<div class="card"><p>Finished workouts show up here.</p></div>'}`;
+const histDuo = () => { const w = S.workouts.find(w => w.id === V.id) || S.workouts[0]; return duo(histHtml(w.id), workoutHtml(w, `<div class="top"><h1>${esc(w.name)}</h1></div>`)); };
+SCREENS.history = () => paired() && S.workouts.length ? histDuo() : histHtml();
+SCREENS.workout = () => { const w = S.workouts.find(w => w.id === V.id); return !w ? SCREENS.history() : paired() ? histDuo() : workoutHtml(w, topBar(w.name)); };
+const workoutHtml = (w, top) => {
+  return `${top}<p class="dim">${day(w.start)}, ${new Date(w.start).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</p>${stats(w)}
+<div class="cols">${w.ex.map(e => `<div class="card"><h3>${esc(EX(e.x).n)}</h3>${e.note ? `<p class="dim sm nt" data-a="noteTog">${esc(e.note)}</p>` : ''}${e.sets.map((s, j) => `<p class="num"><span class="dim">${s.t === 'N' ? 'Set ' + e.sets.slice(0, j + 1).filter(x => x.t !== 'W').length : ({W: 'Warm-up', D: 'Drop set', F: 'To failure'})[s.t]}</span> &nbsp;${esc(setText(s, EX(e.x).k, e.x))}</p>`).join('')}</div>`).join('')}</div>
 <div class="stack" style="margin-top:14px"><button class="pri" data-a="repeatW" data-id="${esc(w.id)}">Do this workout again</button><button data-a="toRoutine" data-id="${esc(w.id)}">Save as a routine</button><button data-a="share" data-id="${esc(w.id)}">Share</button><button data-a="editW" data-id="${esc(w.id)}">Edit workout</button><button class="bad" data-a="delW" data-id="${esc(w.id)}">Delete workout</button></div>`; };
 let E = null, E0 = '';
 SCREENS.edit = () => !E ? SCREENS.history() : `${topBar('Edit workout', '<button class="pri" data-a="saveE">Save</button>')}<label class="f"><span>Name</span><input data-e="name" value="${esc(E.name)}"></label>
@@ -359,15 +373,17 @@ let Q = '', M = '', picked = [], pickDone = null, pickOne = false;
 const filtered = () => { const q = Q.toLowerCase().split(/\s+/).filter(Boolean), u = usage();
   return allEx().filter(x => (!M || x.m === M) && q.every(w => `${x.n} ${x.m} ${x.e}`.toLowerCase().includes(w))).sort((a, b) => (u[b.id] || 0) - (u[a.id] || 0) || a.n.localeCompare(b.n)); };
 const MUS = [...new Set(LIB.map(a => a[2]))].sort();
-const listHtml = pick => { const f = filtered(); return f.slice(0, 80).map(x => `<div class="li ${picked.includes(x.id) ? 'sel' : ''}"><button data-a="${pick ? 'pick' : 'openX'}" data-id="${esc(x.id)}">${picked.includes(x.id) ? '✓ ' : ''}${esc(x.n)}<br><span class="dim sm">${esc(x.m)} · ${esc(x.e)}</span></button></div>`).join('') + (f.length > 80 ? `<p class="dim">Showing 80 of ${f.length}. Search to narrow it down.</p>` : '') + (f.length ? '' : '<p class="dim">Nothing matches. Create it as a new exercise.</p>') + '<button class="wide" style="margin-top:12px" data-a="newX">+ Create new exercise</button>'; };
+const listHtml = pick => { const f = filtered(); return f.slice(0, 80).map(x => `<div class="li ${picked.includes(x.id) || (!pick && x.id === V.id) ? 'sel' : ''}"><button data-a="${pick ? 'pick' : 'openX'}" data-id="${esc(x.id)}">${picked.includes(x.id) ? '✓ ' : ''}${esc(x.n)}<br><span class="dim sm">${esc(x.m)} · ${esc(x.e)}</span></button></div>`).join('') + (f.length > 80 ? `<p class="dim">Showing 80 of ${f.length}. Search to narrow it down.</p>` : '') + (f.length ? '' : '<p class="dim">Nothing matches. Create it as a new exercise.</p>') + '<button class="wide" style="margin-top:12px" data-a="newX">+ Create new exercise</button>'; };
 const finder = pick => `<div class="stick"><input type="search" data-q placeholder="Search name, muscle or equipment" value="${esc(Q)}"><div class="chips"><button data-a="mus" data-m="" class="${M ? '' : 'on'}">All</button>${MUS.map(m => `<button data-a="mus" data-m="${m}" class="${M === m ? 'on' : ''}">${m}</button>`).join('')}</div>${pick && !pickOne ? `<button class="pri wide" data-a="pickDone" id="pd">Add ${picked.length || ''} exercise${picked.length === 1 ? '' : 's'}</button>` : ''}</div><div id="xl">${listHtml(pick)}</div>`;
-SCREENS.exercises = () => `<div class="top"><h1>Exercises</h1></div>${finder(false)}`;
+const exTab = () => `<div class="top"><h1>Exercises</h1></div>${finder(false)}`;
+SCREENS.exercises = () => paired() ? duo(exTab(), '<div class="card dim">Tap an exercise to see your progress, past sets and how to do it.</div>') : exTab();
+SCREENS.exercise = () => paired() ? duo(exTab(), exerciseHtml(V.id, `<div class="top"><h1>${esc(EX(V.id).n)}</h1></div>`)) : exerciseHtml(V.id, topBar(EX(V.id).n));
 SCREENS.pick = () => `${topBar(pickOne ? 'Swap for…' : 'Add exercises')}${finder(true)}`;
 function openPicker(one, fn) { Q = ''; M = ''; picked = []; pickOne = one; pickDone = fn; go('pick'); }
 let chartM = 0;
-SCREENS.exercise = () => { const x = EX(V.id), ss = sessions(V.id), ms = MEAS[x.k], m = ms[Math.min(chartM, ms.length - 1)], all = ss.flatMap(s => s.sets);
+const exerciseHtml = (id, top) => { const x = EX(id), ss = sessions(id), ms = MEAS[x.k], m = ms[Math.min(chartM, ms.length - 1)], all = ss.flatMap(s => s.sets);
   const pts = ss.map(s => ({t: s.w.start, v: best(s.sets, m[1])})).filter(p => p.v > 0).reverse();
-  return `${topBar(x.n)}<p class="dim">${esc(x.m)}${x.m2?.length ? ` (also ${esc(x.m2.join(', '))})` : ''} · ${esc(x.e)}</p>
+  return `${top}<p class="dim">${esc(x.m)}${x.m2?.length ? ` (also ${esc(x.m2.join(', '))})` : ''} · ${esc(x.e)}</p>
 ${all.length ? `<div class="stat">${ms.map(q => `<div><b>${best(all, q[1]) ? q[2](best(all, q[1]), x.id) : '–'}</b><span class="dim sm">${q[0]}</span></div>`).join('')}</div>` : ''}
 ${ms.length > 1 && all.length ? `<div class="chips">${ms.map((q, i) => `<button data-a="chartM" data-n="${i}" class="${q === m ? 'on' : ''}">${q[0]}</button>`).join('')}</div>` : ''}
 ${pts.length > 1 ? `<div class="card"><h3>${m[0]} per workout</h3><p class="dim sm num" id="tip">Tap the chart to see each workout</p>${chart(pts, v => m[2](v, x.id))}</div>` : all.length ? '<p class="dim">Your chart appears after two workouts with this exercise.</p>' : '<div class="card">You haven\'t logged this one yet.</div>'}
@@ -498,8 +514,8 @@ const ACT = {
   addEx: d => openPicker(false, ids => { for (const x of ids) if (d.c === 'a') A.ex.push(makeActiveEx(x, null, 'last')); else target(d.c).ex.push({x, rest: restFor(x), note: '', sets: d.c === 'r' ? (lastOf(x) || [{}, {}, {}]).map(s => ({...cleanSet(s), p: undefined})) : [{t: 'N'}]}); if (d.c === 'a') { if (!A.ex[A.cur] || allDone(A.ex[A.cur])) A.cur = A.ex.findIndex(isTodo); saveA(); } }),
   pick: d => { if (pickOne) { const f = pickDone; f([d.id]); return back(); } picked = picked.includes(d.id) ? picked.filter(x => x !== d.id) : [...picked, d.id]; $('#xl').innerHTML = listHtml(true); $('#pd').textContent = `Add ${picked.length || ''} exercise${picked.length === 1 ? '' : 's'}`; },
   pickDone: () => { if (!picked.length) return toast('Tap the exercises you want first'); pickDone(picked); picked = []; back(); },
-  mus: d => { M = d.m; const x = $('.chips').scrollLeft; render(); $('.chips').scrollLeft = x; scrollTo(0, 0); },
-  openX: d => { chartM = 0; go('exercise', {id: d.id}); }, chartM: d => { chartM = +d.n; render(); },
+  mus: d => { M = d.m; const x = $('.chips').scrollLeft; render(); $('.chips').scrollLeft = x; listTop(); },
+  openX: d => { chartM = 0; openIn('exercise', d.id); }, chartM: d => { chartM = +d.n; render(); },
   newX: () => exForm(''), editX: d => exForm(d.id),
   saveX: d => { const n = $('#xn').value.trim(); if (!n) return toast('Give the exercise a name'); let c = S.custom.find(c => c.id === d.id); if (!c) S.custom.push(c = {id: 'c' + uid(), k: $('#xk').value}); Object.assign(c, {n, m: $('#xm').value, e: $('#xe').value}); save(); closeSheet(); if (V.s === 'pick') { if (pickOne) return ACT.pick({id: c.id}); picked.push(c.id); Q = ''; M = ''; } render(); },
   restMenu: (d, el) => { mctx = ctxOf(el); const e = target(mctx.c).ex[mctx.i]; sheet(`<h3>Rest timer: ${esc(EX(e.x).n)}</h3><div class="chips" style="flex-wrap:wrap">${[0, 30, 45, 60, 90, 120, 150, 180, 240, 300].map(n => `<button data-a="restSet" data-n="${n}" class="${n === e.rest ? 'on' : ''}">${n ? clock(n) : 'Off'}</button>`).join('')}</div><label class="f"><span>Or type a time (minutes:seconds)</span><input id="rt" inputmode="numeric" value="${clock(e.rest)}"></label><button class="pri" data-a="restSet">Save time</button>`); },
@@ -508,7 +524,7 @@ const ACT = {
   restSkip: stopRest, updR: () => updateRoutine(false), updRV: () => updateRoutine(true), keepR: () => { lastDone.msg = 'Kept the original routine.'; render(); },
   toRoutine: d => editNew(fromWorkout(S.workouts.find(w => w.id === d.id))),
   repeatW: d => { const w = S.workouts.find(w => w.id === d.id), f = () => startWorkout(w.name, S.routines.some(r => r.id === w.rid) ? w.rid : null, w.ex.map(e => makeActiveEx(e.x, e.sets.map(({p, ...s}) => s), 'preset', e.rest || restFor(e.x), e.note))); A ? toast('Finish or discard your current workout first') : f(); },
-  openW: d => go('workout', {id: d.id}), more: () => { histN += 30; const y = scrollY; render(); scrollTo(0, y); },
+  openW: d => openIn('workout', d.id), more: () => { histN += 30; const y = scrollY; render(); scrollTo(0, y); },
   editW: d => { E = copy(S.workouts.find(w => w.id === d.id)); E0 = JSON.stringify(E); go('edit', {id: 'e' + d.id}); },
   saveE: () => { E.ex = E.ex.map(cleanEx).map(e => ({...e, sets: e.sets.filter(s => FIELDS.some(f => s[f] != null))})).filter(e => e.sets.length); if (!E.ex.length) return toast('A workout needs at least one set'); E.name = E.name.trim() || 'Workout'; S.workouts[S.workouts.findIndex(w => w.id === E.id)] = E; E = null; save(); back(); toast('Workout updated'); },
   delW: d => ask('Delete this workout?', 'It will be removed from your history and charts.', 'Delete workout', () => { S.workouts = S.workouts.filter(w => w.id !== d.id); save(); back(); }, true),
@@ -538,7 +554,7 @@ document.addEventListener('click', ev => { if (ev.target.id === 'shade') return 
 /* ---------- Typing ---------- */
 document.addEventListener('input', ev => { const el = ev.target, d = el.dataset;
   if (d.in) { const {c, i, j} = ctxOf(el), x = target(c).ex[i], s = x.sets[j], v = d.in === 's' ? secs(el.value) : into(d.in, val(el.value), x.x); v == null ? delete s[d.in] : s[d.in] = v; saveCtx(c); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }
-  else if ('q' in d) { Q = el.value; $('#xl').innerHTML = listHtml(V.s === 'pick'); }
+  else if ('q' in d) { Q = el.value; $('#xl').innerHTML = listHtml(V.s === 'pick'); if ($('.duo')) listTop(); }
   else if (d.r) R[d.r] = el.value; else if (d.e) E[d.e] = el.value; });
 document.addEventListener('change', async ev => { const el = ev.target, d = el.dataset;
   if (d.in === 's') { el.value = show('s', secs(el.value)); if (el.closest('.big')) el.style.cssText = numStyle(el.value || el.placeholder); }

@@ -6,7 +6,7 @@
 - Weights are stored in pounds and distances in miles, and converted only for display and typing. Lifting weight, distance and body weight each have their own unit setting (`unit`, `dist`, `bunit`): never group them.
 - Run `node tools/test.js` and `node tools/test-big.js` before every push (they can run at the same time). They play through the app on a phone-size screen.
 - When a listed file is added, add it to FILES in `sw.js`.
-- Primary layout is a narrow phone screen; wide (unfolded) screens get two columns.
+- Primary layout is a narrow phone screen; wide (unfolded) screens get two columns. History and Exercises show their list on the left and the tapped item on the right (`paired()`, `duo()`, `openIn()`).
 
 - The live workout has two layouts: the big view (`bigCard`, `mini`, the default) and the table view (`exCard`). Keep it distinct from Hevy: the big view leads.
 - RPE coaching is in `goal()` and `tip()`. Exercises whose note says "progress gradually" or "add reps before load" only ever get rep suggestions, never more weight.
