@@ -12,7 +12,7 @@
 - RPE coaching is in `goal()` and `tip()`. Exercises whose note says "progress gradually" or "add reps before load" only ever get rep suggestions, never more weight.
 - Looks (background, highlight color, font) are CSS variables set by `dress()`. Never hard-code a color in a screen.
 - "Lift Log" is a placeholder name; the owner is choosing a new one. Don't rename the storage keys when it changes.
-- Iron Path (same owner, repo Iron-path) is a fitness quest game. The owner sees the link between the two apps as one of the biggest things that makes this one unique: real workouts here power the hero there. Likely two linked apps, not decided yet. This app must still work well and look distinct for people who never open the game.
+- Iron Path (same owner, repo Iron-path) is a fitness quest game. The owner sees the link between the two apps as one of the biggest things that makes this one unique: real workouts here power the hero there. Likely two linked apps, not decided yet. This app must still work well and look distinct for people who never open the game. Scope (owner's rule): chats on this repo cover logging and what this app passes to Iron Path. Game design and changes to Iron Path (points, rest days, heroes) belong in the Iron Path chat.
 
 ## Owner's rule: an alternative to Hevy, not a copy
 - People should choose between the two apps by preference, because this one works differently, not because it is the same thing cheaper.
